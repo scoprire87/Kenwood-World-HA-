@@ -1,0 +1,42 @@
+"""Constants for the Kenwood World integration.
+
+Values in this file were extracted from the Kenwood World Android app
+(com.kenwood.world, version k2.62.1.17380). See docs/API.md.
+"""
+
+from __future__ import annotations
+
+DOMAIN = "kenwood_world"
+
+# Backend ("Drop Kitchen" platform by Adaptics, used by Kenwood World).
+DEFAULT_BASE_URL = "https://api.getdrop.io/"
+ORGANIZATION_ID = 2
+TOKEN_PATH = f"api/v1/organizations/{ORGANIZATION_ID}/auth/token"
+REVOKE_PATH = f"api/v1/organizations/{ORGANIZATION_ID}/auth/revoke"
+USER_ME_PATH = "api/v1/users/me/"
+
+# OAuth2 client credentials embedded in the public Android app.
+OAUTH_CLIENT_ID = "ad87ad75-c167-41b4-8e10-fda2a94c83d6"
+OAUTH_CLIENT_SECRET = "yKWg6EgJ8HXyQLNf0zn4f3jLx2toM3xO"
+
+# Event channel types accepted by GET {user_uri}/events?type=...
+EVENTS_CHANNEL_TYPES = ("mqtt-ws", "mqtt", "mqtt5-ws", "mqtt5")
+
+# Config entry keys
+CONF_BASE_URL = "base_url"
+CONF_USER_ID = "user_id"
+CONF_USER_URI = "user_uri"
+CONF_REFRESH_TOKEN = "refresh_token"
+CONF_MQTT_CLIENT_ID = "mqtt_client_id"
+
+# Appliance ids (Drop catalogue) of Kenwood models with Wi-Fi connectivity.
+CONNECTED_APPLIANCES = {
+    "168": "kCook Multi Smart",
+    "195": "CookEasy+",
+    "209": "Cooking Chef XL",
+}
+
+MANUFACTURER = "Kenwood"
+
+# Dispatcher signal sent when an appliance state changes.
+SIGNAL_APPLIANCE_UPDATE = f"{DOMAIN}_appliance_update_{{}}"

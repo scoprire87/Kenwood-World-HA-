@@ -1,0 +1,94 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Account Kenwood World",
+        "description": "Accedi con lo stesso account che usi nell'app Kenwood World.",
+        "data": {
+          "email": "Email",
+          "password": "Password",
+          "base_url": "URL base delle API"
+        },
+        "data_description": {
+          "base_url": "Lascia il valore predefinito, a meno che il tuo paese non usi un server diverso."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Nuova autenticazione",
+        "description": "Inserisci di nuovo la password per {email}.",
+        "data": {
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Email o password non validi.",
+      "cannot_connect": "Impossibile connettersi ai server Kenwood World."
+    },
+    "abort": {
+      "already_configured": "Questo account è già configurato.",
+      "reauth_successful": "Nuova autenticazione riuscita."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Stato",
+        "state": {
+          "busy": "Occupato",
+          "error": "Errore",
+          "local": "Controllo locale",
+          "off": "Spento",
+          "on": "Acceso",
+          "paused": "In pausa",
+          "ready": "Pronto",
+          "running": "In funzione",
+          "programmed": "Programmato",
+          "action_required": "Azione richiesta",
+          "keep_warm": "Mantenimento in caldo",
+          "delay_start": "Avvio ritardato",
+          "operating": "In funzione",
+          "unknown": "Sconosciuto"
+        }
+      },
+      "temperature": {
+        "name": "Temperatura"
+      },
+      "temperature_setpoint": {
+        "name": "Temperatura impostata"
+      },
+      "remaining_time": {
+        "name": "Tempo rimanente"
+      },
+      "elapsed_time": {
+        "name": "Tempo trascorso"
+      },
+      "duration": {
+        "name": "Durata programma"
+      },
+      "progress": {
+        "name": "Avanzamento"
+      },
+      "weight": {
+        "name": "Peso"
+      },
+      "program": {
+        "name": "Programma"
+      },
+      "last_event": {
+        "name": "Ultimo evento"
+      }
+    },
+    "binary_sensor": {
+      "running": {
+        "name": "In funzione"
+      },
+      "heating": {
+        "name": "Riscaldamento"
+      },
+      "remote_control_enabled": {
+        "name": "Controllo remoto abilitato"
+      }
+    }
+  }
+}

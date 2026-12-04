@@ -1,0 +1,12 @@
+{
+  "domain": "kenwood_world",
+  "name": "Kenwood World",
+  "codeowners": [],
+  "config_flow": true,
+  "documentation": "https://github.com/scoprire87/Kenwood-World-HA-",
+  "integration_type": "hub",
+  "iot_class": "cloud_push",
+  "issue_tracker": "https://github.com/scoprire87/Kenwood-World-HA-/issues",
+  "requirements": ["paho-mqtt>=1.6.1"],
+  "version": "0.1.0"
+}

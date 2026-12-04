@@ -1,0 +1,68 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Kenwood World account",
+        "description": "Sign in with the same account you use in the Kenwood World app.",
+        "data": {
+          "email": "Email",
+          "password": "Password",
+          "base_url": "API base URL"
+        },
+        "data_description": {
+          "base_url": "Leave the default unless you know your country uses a different server."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate",
+        "description": "Enter the password for {email} again.",
+        "data": { "password": "Password" }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid email or password.",
+      "cannot_connect": "Cannot connect to the Kenwood World servers."
+    },
+    "abort": {
+      "already_configured": "This account is already configured.",
+      "reauth_successful": "Re-authentication was successful."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "busy": "Busy",
+          "error": "Error",
+          "local": "Local control",
+          "off": "Off",
+          "on": "On",
+          "paused": "Paused",
+          "ready": "Ready",
+          "running": "Running",
+          "programmed": "Programmed",
+          "action_required": "Action required",
+          "keep_warm": "Keep warm",
+          "delay_start": "Delayed start",
+          "operating": "Operating",
+          "unknown": "Unknown"
+        }
+      },
+      "temperature": { "name": "Temperature" },
+      "temperature_setpoint": { "name": "Target temperature" },
+      "remaining_time": { "name": "Remaining time" },
+      "elapsed_time": { "name": "Elapsed time" },
+      "duration": { "name": "Program duration" },
+      "progress": { "name": "Progress" },
+      "weight": { "name": "Weight" },
+      "program": { "name": "Program" },
+      "last_event": { "name": "Last event" }
+    },
+    "binary_sensor": {
+      "running": { "name": "Running" },
+      "heating": { "name": "Heating" },
+      "remote_control_enabled": { "name": "Remote control enabled" }
+    }
+  }
+}
