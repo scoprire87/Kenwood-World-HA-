@@ -2,6 +2,14 @@
   "config": {
     "step": {
       "user": {
+        "title": "Which app do you use?",
+        "description": "Kenwood World: Cooking Chef XL, kCook Multi Smart, CookEasy+.\nKenwood Me: new generation appliances.",
+        "menu_options": {
+          "world": "Kenwood World",
+          "me": "Kenwood Me"
+        }
+      },
+      "world": {
         "title": "Kenwood World account",
         "description": "Sign in with the same account you use in the Kenwood World app.",
         "data": {
@@ -13,15 +21,25 @@
           "base_url": "Leave the default unless you know your country uses a different server."
         }
       },
+      "me": {
+        "title": "Kenwood Me account",
+        "description": "Sign in with the same account you use in the Kenwood Me app.",
+        "data": {
+          "email": "Email",
+          "password": "Password"
+        }
+      },
       "reauth_confirm": {
         "title": "Re-authenticate",
-        "description": "Enter the password for {email} again.",
-        "data": { "password": "Password" }
+        "description": "Enter the {app} password for {email} again.",
+        "data": {
+          "password": "Password"
+        }
       }
     },
     "error": {
       "invalid_auth": "Invalid email or password.",
-      "cannot_connect": "Cannot connect to the Kenwood World servers."
+      "cannot_connect": "Cannot connect to the Kenwood servers."
     },
     "abort": {
       "already_configured": "This account is already configured.",
@@ -46,23 +64,63 @@
           "keep_warm": "Keep warm",
           "delay_start": "Delayed start",
           "operating": "Operating",
+          "blocked": "Blocked",
+          "updating": "Updating",
+          "offline": "Offline",
+          "restoring": "Restoring",
           "unknown": "Unknown"
         }
       },
-      "temperature": { "name": "Temperature" },
-      "temperature_setpoint": { "name": "Target temperature" },
-      "remaining_time": { "name": "Remaining time" },
-      "elapsed_time": { "name": "Elapsed time" },
-      "duration": { "name": "Program duration" },
-      "progress": { "name": "Progress" },
-      "weight": { "name": "Weight" },
-      "program": { "name": "Program" },
-      "last_event": { "name": "Last event" }
+      "temperature": {
+        "name": "Temperature"
+      },
+      "temperature_setpoint": {
+        "name": "Target temperature"
+      },
+      "remaining_time": {
+        "name": "Remaining time"
+      },
+      "elapsed_time": {
+        "name": "Elapsed time"
+      },
+      "duration": {
+        "name": "Program duration"
+      },
+      "progress": {
+        "name": "Progress"
+      },
+      "weight": {
+        "name": "Weight"
+      },
+      "speed": {
+        "name": "Speed"
+      },
+      "capability_state": {
+        "name": "Phase"
+      },
+      "message": {
+        "name": "Message"
+      },
+      "program": {
+        "name": "Program"
+      },
+      "last_event": {
+        "name": "Last event"
+      },
+      "setting": {
+        "name": "Setting"
+      }
     },
     "binary_sensor": {
-      "running": { "name": "Running" },
-      "heating": { "name": "Heating" },
-      "remote_control_enabled": { "name": "Remote control enabled" }
+      "running": {
+        "name": "Running"
+      },
+      "heating": {
+        "name": "Heating"
+      },
+      "remote_control_enabled": {
+        "name": "Remote control enabled"
+      }
     }
   }
 }

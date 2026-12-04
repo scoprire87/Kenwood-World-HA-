@@ -93,4 +93,4 @@ class KenwoodWorldCloudConnected(BinarySensorEntity):
     @property
     def is_on(self) -> bool:
         """True while subscribed to the events broker."""
-        return self.hub.mqtt_connected
+        return self.hub.connected

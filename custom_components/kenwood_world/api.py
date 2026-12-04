@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import logging
+import re
 import time
 from typing import Any
 from urllib.parse import urljoin
@@ -13,6 +14,7 @@ import aiohttp
 from .const import (
     DEFAULT_BASE_URL,
     EVENTS_CHANNEL_TYPES,
+    EVENTS_TYPE_WS,
     OAUTH_CLIENT_ID,
     OAUTH_CLIENT_SECRET,
     TOKEN_PATH,
@@ -70,6 +72,13 @@ class MqttChannel:
 
 
 def _topic(value: Any) -> str | None:
+    # The live server returns a list: "events": [{"topic": "..."}]
+    if isinstance(value, list):
+        for item in value:
+            topic = _topic(item)
+            if topic:
+                return topic
+        return None
     if isinstance(value, dict):
         return value.get("topic")
     if isinstance(value, str):
@@ -137,8 +146,13 @@ class KenwoodWorldApi:
         self._expires_at = time.time() + float(body.get("expires_in") or 3600) - 60
         if body.get("refresh_token"):
             self.refresh_token = body["refresh_token"]
-        if isinstance(body.get("user"), dict):
-            self.user = body["user"]
+        user = body.get("user")
+        if isinstance(user, dict):
+            self.user = user
+        elif isinstance(user, (str, int)):  # just a URI or an id
+            user_id = str(user).rstrip("/").rsplit("/", 1)[-1]
+            uri = str(user) if "/" in str(user) else None
+            self.user = {"id": user_id, "uri": uri}
         return body
 
     async def _ensure_token(self) -> None:
@@ -174,9 +188,34 @@ class KenwoodWorldApi:
             raise KenwoodWorldError(f"Connection error: {err}") from err
 
     async def get_user(self) -> dict[str, Any]:
-        """Current user (id, uri, email...)."""
-        self.user = await self.request("GET", USER_ME_PATH)
-        return self.user
+        """Current user (id, uri, email...).
+
+        The token response already carries the user; the "me" endpoint is only
+        used when it does not. ``api/v1/users/me/`` answers 404 on the live
+        server, so several spellings are tried.
+        """
+        token_user = self.user if isinstance(self.user, dict) else None
+        candidates: list[str] = []
+        if token_user and token_user.get("id"):
+            candidates.append(token_user.get("uri") or f"api/v1/users/{token_user['id']}")
+        candidates += ["api/v1/users/me", USER_ME_PATH]
+
+        last_err: KenwoodWorldError | None = None
+        for path in candidates:
+            try:
+                body = await self.request("GET", path)
+            except KenwoodWorldAuthError:
+                raise
+            except KenwoodWorldError as err:
+                _LOGGER.debug("User lookup via %s failed: %s", path, err)
+                last_err = err
+                continue
+            if isinstance(body, dict) and body.get("id"):
+                self.user = body
+                return body
+        if token_user and token_user.get("id"):
+            return token_user
+        raise last_err or KenwoodWorldError("Cannot load the user profile")
 
     @property
     def user_uri(self) -> str:
@@ -195,26 +234,56 @@ class KenwoodWorldApi:
             return body
         return []
 
+    async def get_events_details(self, channel_type: str, client_id: str) -> Any:
+        """GET {user_uri}/events?type=<ws|mqtt|mqtt5>&client_id=<uuid>."""
+        body = await self.request(
+            "GET",
+            f"{self.user_uri}/events",
+            params={"type": channel_type, "client_id": client_id},
+        )
+        _LOGGER.debug("Events channel (%s): %s", channel_type, _redact(body))
+        return body
+
     async def get_events_channel(self, client_id: str) -> MqttChannel:
         """Ask the backend for MQTT broker credentials and topics."""
         last_err: Exception | None = None
         for channel_type in EVENTS_CHANNEL_TYPES:
             try:
-                body = await self.request(
-                    "GET",
-                    f"{self.user_uri}/events",
-                    params={"type": channel_type, "client_id": client_id},
-                )
+                body = await self.get_events_details(channel_type, client_id)
             except KenwoodWorldAuthError:
                 raise
             except KenwoodWorldError as err:
                 last_err = err
                 continue
-            _LOGGER.debug("Events channel (%s): %s", channel_type, _redact(body))
             if isinstance(body, dict) and body.get("connection"):
                 return MqttChannel.from_json(body)
             last_err = KenwoodWorldError(f"Unsupported events channel: {_redact(body)}")
         raise last_err or KenwoodWorldError("No events channel available")
+
+    async def get_web_events_url(self, client_id: str) -> str:
+        """URL of the plain WebSocket events channel (socket_type "ws")."""
+        body = await self.get_events_details(EVENTS_TYPE_WS, client_id)
+        url = None
+        if isinstance(body, dict):
+            url = body.get("events_url") or body.get("url")
+            if not url and isinstance(body.get("events"), (dict, list)):
+                url = _topic(body["events"])  # defensive: unknown shape
+        if not url:
+            raise KenwoodWorldError(f"No events_url in ws channel: {_redact(body)}")
+        return url
+
+    async def get_catalogue_appliance(self, catalogue_id: str) -> dict[str, Any]:
+        """GET api/v1/appliances/{id}: model definition (settings and values)."""
+        body = await self.request("GET", f"api/v1/appliances/{catalogue_id}")
+        return body if isinstance(body, dict) else {}
+
+    def auth_header(self) -> dict[str, str]:
+        """Authorization header with the current access token."""
+        return {"Authorization": f"{self._token_type} {self._access_token}"}
+
+    async def ensure_token(self) -> None:
+        """Public wrapper used by the WebSocket loop."""
+        await self._ensure_token()
 
     async def operate(self, appliance_id: str, command: str, value: Any) -> Any:
         """POST {user_uri}/appliances/{id}/operate (ApplianceOperateBody)."""
@@ -232,13 +301,68 @@ async def _json(resp: aiohttp.ClientResponse) -> Any:
         return None
 
 
+_SECRET_KEYS = {
+    "password",
+    "access_token",
+    "refresh_token",
+    "id_token",
+    "accesstoken",
+    "refreshtoken",
+    "idtoken",
+}
+
+
+_JWT_RE = re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
+
+
+def _mask_query(url: str) -> str:
+    """Hide tokens in a URL: JWTs anywhere and every query value."""
+    url = _JWT_RE.sub("***", url)
+    if "?" not in url:
+        return url
+    base, query = url.split("?", 1)
+    parts = [p.split("=", 1)[0] + "=***" for p in query.split("&") if p]
+    return f"{base}?{'&'.join(parts)}"
+
+
 def _redact(data: Any) -> Any:
     """Hide secrets in debug logs."""
     if isinstance(data, dict):
         return {
-            k: ("***" if k in ("password", "access_token", "refresh_token") else _redact(v))
+            k: (
+                "***"
+                if k.lower() in _SECRET_KEYS
+                else _mask_query(v)
+                if isinstance(v, str) and "://" in v
+                else _redact(v)
+            )
             for k, v in data.items()
         }
     if isinstance(data, list):
         return [_redact(v) for v in data]
     return data
+
+
+def setting_value_names(definition: Any) -> dict[str, str]:
+    """Map raw setting values to labels from an appliance definition.
+
+    A ``Setting`` holds ``values: [{"name": ..., "value": ...}]``; they are
+    collected wherever they appear.
+    """
+    names: dict[str, str] = {}
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            values = node.get("values")
+            if isinstance(values, list):
+                for item in values:
+                    if isinstance(item, dict) and item.get("value") is not None and item.get("name"):
+                        names.setdefault(str(item["value"]), str(item["name"]))
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(definition)
+    return names

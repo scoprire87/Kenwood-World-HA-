@@ -20,7 +20,10 @@ OAUTH_CLIENT_ID = "ad87ad75-c167-41b4-8e10-fda2a94c83d6"
 OAUTH_CLIENT_SECRET = "yKWg6EgJ8HXyQLNf0zn4f3jLx2toM3xO"
 
 # Event channel types accepted by GET {user_uri}/events?type=...
-EVENTS_CHANNEL_TYPES = ("mqtt-ws", "mqtt", "mqtt5-ws", "mqtt5")
+# (server: "Invalid type, it should be either ws, mqtt or mqtt5").
+# The app picks the channel from each appliance's "socket_type".
+EVENTS_TYPE_WS = "ws"
+EVENTS_CHANNEL_TYPES = ("mqtt", "mqtt5")
 
 # Config entry keys
 CONF_BASE_URL = "base_url"
@@ -40,3 +43,15 @@ MANUFACTURER = "Kenwood"
 
 # Dispatcher signal sent when an appliance state changes.
 SIGNAL_APPLIANCE_UPDATE = f"{DOMAIN}_appliance_update_{{}}"
+
+# --------------------------------------------------------------------------
+# Kenwood Me (com.kenwood.kos) – Adaptics KitchenOS / "Fresco" platform
+PLATFORM_WORLD = "world"
+PLATFORM_ME = "me"
+CONF_PLATFORM = "platform"
+
+KOS_REGION = "us-east-2"
+KOS_CLIENT_ID = "44e3ff4fchrleuposu7ka0tjoh"
+KOS_COGNITO_URL = f"https://cognito-idp.{KOS_REGION}.amazonaws.com/"
+KOS_API_URL = "https://api.fresco-kitchenos.com/"
+KOS_WEBSOCKET_URL = "wss://notifications.fresco-kitchenos.com/"

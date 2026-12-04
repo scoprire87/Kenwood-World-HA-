@@ -49,6 +49,8 @@ class EventsListener:
         self._client.on_connect = self._handle_connect
         self._client.on_disconnect = self._handle_disconnect
         self._client.on_message = self._handle_message
+        if hasattr(self._client, "on_connect_fail"):
+            self._client.on_connect_fail = self._handle_connect_fail
 
     def _create_tls(self) -> ssl.SSLContext:
         return ssl.create_default_context()
@@ -97,6 +99,10 @@ class EventsListener:
         if rc != 0:
             _LOGGER.warning("Disconnected from events broker, rc=%s", rc)
         self._loop.call_soon_threadsafe(self._on_connection_change, False, rc)
+
+    def _handle_connect_fail(self, client, userdata) -> None:  # noqa: ANN001
+        _LOGGER.warning("Cannot reach the events broker %s", self._channel.host)
+        self._loop.call_soon_threadsafe(self._on_connection_change, False, -1)
 
     def _handle_message(self, client, userdata, msg) -> None:  # noqa: ANN001
         self._loop.call_soon_threadsafe(self._on_message, msg.topic, msg.payload)
