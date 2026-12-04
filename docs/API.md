@@ -99,6 +99,10 @@ Risposta reale (verificata):
 
 Nota: `events` e `control` sono **liste** di oggetti `{topic}`.
 
+⚠️ **Al 2026-12-04 il broker `mqtt.getdrop.io` non esiste più nel DNS**
+(NXDOMAIN da DNS pubblico), anche se l'API continua a restituirlo. Il canale
+MQTT è quindi inutilizzabile; resta il canale WebSocket (`type=ws`).
+
 Con `WSS` l'app si connette via WebSocket al percorso `/mqtt`. Ci si
 iscrive al topic `events`. Ogni messaggio è un `SocketEventHolder`:
 
