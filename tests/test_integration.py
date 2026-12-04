@@ -116,8 +116,6 @@ async def test_setup_and_push(hass: HomeAssistant) -> None:
     with patch(f"{api}.refresh", AsyncMock(return_value={})), patch(
         f"{api}.get_user", AsyncMock(return_value=USER)
     ), patch(f"{api}.get_user_appliances", AsyncMock(return_value=APPLIANCES)), patch(
-        f"{api}.get_catalogue_appliance", AsyncMock(return_value={})
-    ), patch(
         f"{api}.get_events_channel", AsyncMock(return_value=CHANNEL)
     ), patch("custom_components.kenwood_world.hub.EventsListener", FakeListener):
         # get_user is mocked, so set the user the real method would store
@@ -311,9 +309,6 @@ async def test_world_ws_appliances(hass: HomeAssistant) -> None:
         f"{api}.get_user", AsyncMock(return_value=USER)
     ), patch(f"{api}.user_uri", "/api/v1/users/1"), patch(
         f"{api}.get_user_appliances", AsyncMock(return_value=REAL_APPLIANCES)
-    ), patch(
-        f"{api}.get_catalogue_appliance",
-        AsyncMock(return_value={"settings": [{"name": "Speed", "values": [{"name": "2", "value": 483}]}]}),
     ), patch.object(WorldHub, "_ws_forever", fake_ws):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
@@ -334,5 +329,5 @@ async def test_world_ws_appliances(hass: HomeAssistant) -> None:
         "websocket",
     )
     await hass.async_block_till_done()
-    assert hass.states.get("sensor.kcook_multi_setting").state == "2"
+    assert hass.states.get("sensor.kcook_multi_speed").state == "2"
     assert await hass.config_entries.async_unload(entry.entry_id)

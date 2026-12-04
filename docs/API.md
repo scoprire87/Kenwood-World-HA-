@@ -143,7 +143,10 @@ semplice: ogni messaggio testo è un evento.
 - Tempi in secondi. Senza timer impostato `RemainingTime` **conta in avanti**
   (tempo trascorso, +1 al secondo); l'integrazione lo riconosce e lo mostra
   come tempo trascorso.
-- `Setting` (es. 483 con 60 °C e velocità 2 sul kCook): valore grezzo. Le etichette dovrebbero stare nella definizione del modello, `GET api/v1/appliances/{id}` → `settings[].values[{name, value}]` (da verificare).
+- `Setting` sul kCook Multi Smart è la **velocità**: 482 = velocità 1,
+  483 = velocità 2, … (visti 482–493 cambiando velocità). Il Cooking Chef XL
+  non è ancora verificato. `GET api/v1/appliances/{id}` restituisce solo
+  nome, categoria e immagini: nessuna tabella delle impostazioni.
 
 ## Comandi
 

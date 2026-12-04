@@ -36,7 +36,6 @@ TIME_PROGRESSING = "time_progressing"
 REMOTE_CONTROL_ENABLED = "remote_control_enabled"
 LOCAL_CONTROL_ENABLED = "local_control_enabled"
 SETTING = "setting"
-SETTING_LABEL = "setting_label"
 ACTION_REQUIRED_MESSAGE = "action_required_message"
 PROGRAM_FINISHED = "program_finished"
 PROGRAM_ABORTED = "program_aborted"
@@ -419,3 +418,18 @@ def _parse_progress(progress: dict[str, Any], add) -> None:  # noqa: ANN001
             add(TEMPERATURE_SETPOINT, to_number(_amount(progress.get("target"))))
         elif kind == "weight":
             add(WEIGHT, to_number(_amount(progress.get("current"))))
+
+
+# The kCook Multi Smart (catalogue 168) reports its speed as a "Setting"
+# event: 482 = speed 1, 483 = speed 2, ... (seen live, 482-493).
+SPEED_SETTING_OFFSET = {"168": 481}
+
+
+def setting_to_speed(catalogue_id: str | None, value: Any) -> int | None:
+    """Speed encoded in a "Setting" event value, when the model is known."""
+    offset = SPEED_SETTING_OFFSET.get(catalogue_id or "")
+    number = to_number(value)
+    if offset is None or number is None:
+        return None
+    speed = int(number) - offset
+    return speed if 0 <= speed <= 20 else None

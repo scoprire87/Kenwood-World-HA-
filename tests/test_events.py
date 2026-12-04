@@ -163,3 +163,10 @@ def test_remaining_time_counting_down():
         state.apply(event)
     assert state.values[ev.REMAINING_TIME] == 598
     assert ev.ELAPSED_TIME not in state.values
+
+
+def test_kcook_speed_from_setting():
+    assert ev.setting_to_speed("168", 482) == 1
+    assert ev.setting_to_speed("168", 483) == 2
+    assert ev.setting_to_speed("168", 493) == 12
+    assert ev.setting_to_speed("209", 483) is None
