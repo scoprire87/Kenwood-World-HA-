@@ -170,3 +170,20 @@ def test_kcook_speed_from_setting():
     assert ev.setting_to_speed("168", 483) == 2
     assert ev.setting_to_speed("168", 493) == 12
     assert ev.setting_to_speed("209", 483) is None
+
+
+def test_timers_never_both_set():
+    state = ev.ApplianceState()
+    for value in (83, 84, 85):
+        [event] = ev.parse_payload(_ws("RemainingTime", value))
+        state.apply(event)
+    [event] = ev.parse_payload(_ws("RemainingTime", 39))
+    state.apply(event)
+    assert state.values[ev.REMAINING_TIME] == 39
+    assert ev.ELAPSED_TIME not in state.values
+
+
+def test_kcook_heating_from_setpoint():
+    assert ev.heating_from_setpoint("168", 29) is False
+    assert ev.heating_from_setpoint("168", 30) is True
+    assert ev.heating_from_setpoint("209", 29) is None

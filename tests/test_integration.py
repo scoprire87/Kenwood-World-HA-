@@ -330,4 +330,19 @@ async def test_world_ws_appliances(hass: HomeAssistant) -> None:
     )
     await hass.async_block_till_done()
     assert hass.states.get("sensor.kcook_multi_speed").state == "2"
+
+    def setpoint(value):
+        return parse_payload(
+            b'{"appliance_id":"01a24253-0000-0000-0000-000000000001",'
+            b'"event":{"type":"TemperatureSetpoint","value":%d,"timestamp":2}}' % value
+        )
+
+    hub._apply_events(setpoint(29), "websocket")
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.kcook_multi_target_temperature").state == "0"
+    assert hass.states.get("binary_sensor.kcook_multi_heating").state == "off"
+    hub._apply_events(setpoint(60), "websocket")
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.kcook_multi_target_temperature").state == "60"
+    assert hass.states.get("binary_sensor.kcook_multi_heating").state == "on"
     assert await hass.config_entries.async_unload(entry.entry_id)

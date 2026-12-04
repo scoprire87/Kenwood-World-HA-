@@ -193,6 +193,8 @@ class ApplianceState:
             return
         if event.type == REMAINING_TIME:
             self._last_remaining = to_number(event.value)
+            # Only one of the two timers is meaningful at a time.
+            self.values.pop(ELAPSED_TIME, None)
         self.values[event.type] = event.value
         if event.type == STATUS and last_segment(event.value) in _IDLE_STATUS:
             for key in (REMAINING_TIME, ELAPSED_TIME, PROGRESS, PROGRAM_PROGRESS):
@@ -423,6 +425,19 @@ def _parse_progress(progress: dict[str, Any], add) -> None:  # noqa: ANN001
 # The kCook Multi Smart (catalogue 168) reports its speed as a "Setting"
 # event: 482 = speed 1, 483 = speed 2, ... (seen live, 482-493).
 SPEED_SETTING_OFFSET = {"168": 481}
+
+# Lowest settable temperature: a setpoint below it means heating off
+# (the kCook Multi Smart sends 29 when set to 0).
+MIN_SETPOINT = {"168": 30}
+
+
+def heating_from_setpoint(catalogue_id: str | None, value: Any) -> bool | None:
+    """False when the setpoint means "heating off", True when it is set."""
+    minimum = MIN_SETPOINT.get(catalogue_id or "")
+    number = to_number(value)
+    if minimum is None or number is None:
+        return None
+    return number >= minimum
 
 
 def setting_to_speed(catalogue_id: str | None, value: Any) -> int | None:

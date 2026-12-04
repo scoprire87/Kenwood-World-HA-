@@ -147,6 +147,11 @@ semplice: ogni messaggio testo è un evento.
   483 = velocità 2, … (visti 482–493 cambiando velocità). Il Cooking Chef XL
   non è ancora verificato. `GET api/v1/appliances/{id}` restituisce solo
   nome, categoria e immagini: nessuna tabella delle impostazioni.
+- `TemperatureSetpoint` sul kCook: la minima impostabile è 30 °C; 29 vuol
+  dire riscaldamento spento (0 sul display). L'integrazione mostra 0 e
+  "Riscaldamento" spento.
+- Il kCook aggiorna il cloud quando lavora: le modifiche fatte a robot fermo
+  arrivano alla partenza successiva.
 
 ## Comandi
 
