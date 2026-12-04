@@ -41,7 +41,18 @@ from .const import (
     PLATFORM_WORLD,
     SIGNAL_APPLIANCE_UPDATE,
 )
-from .events import SETTING, SPEED, setting_to_speed, ApplianceState, ParsedEvent, parse_kos_message, parse_payload
+from .events import (
+    HEATING,
+    SETTING,
+    SPEED,
+    TEMPERATURE_SETPOINT,
+    heating_from_setpoint,
+    setting_to_speed,
+    ApplianceState,
+    ParsedEvent,
+    parse_kos_message,
+    parse_payload,
+)
 from .kos_api import KenwoodMeApi
 from .mqtt_client import EventsListener
 
@@ -168,6 +179,12 @@ class BaseHub:
                 _LOGGER.debug("Event for unknown appliance %s", event.appliance_id)
                 continue
             appliance.state.apply(event)
+            if event.type == TEMPERATURE_SETPOINT:
+                heating = heating_from_setpoint(appliance.catalogue_id, event.value)
+                if heating is not None:
+                    appliance.state.values[HEATING] = heating
+                    if not heating:
+                        appliance.state.values[TEMPERATURE_SETPOINT] = 0
             if event.type == SETTING:
                 speed = setting_to_speed(appliance.catalogue_id, event.value)
                 if speed is not None:
