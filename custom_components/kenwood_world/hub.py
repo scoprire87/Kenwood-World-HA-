@@ -11,6 +11,7 @@ Two backends share the same entity model:
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 import logging
 from typing import Any
@@ -30,6 +31,7 @@ from .const import (
     CONF_REFRESH_TOKEN,
     CONNECTED_APPLIANCES,
     DEFAULT_BASE_URL,
+    EVENTS_TYPE_WS,
     PLATFORM_ME,
     PLATFORM_WORLD,
     SIGNAL_APPLIANCE_UPDATE,
@@ -56,6 +58,7 @@ class Appliance:
     native_id: str | None
     raw: dict[str, Any]
     platform: str = PLATFORM_WORLD
+    socket_type: str | None = None
     state: ApplianceState = field(default_factory=ApplianceState)
 
     @property
@@ -74,6 +77,8 @@ class BaseHub:
         self.connected = False
         self.last_unmatched_event: dict[str, Any] | None = None
         self._stopping = False
+        self._ws: aiohttp.ClientWebSocketResponse | None = None
+        self._ws_task: asyncio.Task | None = None
 
     async def async_setup(self) -> None:
         """Authenticate, load appliances, start realtime updates."""
@@ -82,6 +87,57 @@ class BaseHub:
     async def async_unload(self) -> None:
         """Stop everything."""
         self._stopping = True
+
+    async def _ws_forever(
+        self,
+        connect_info: Callable[[], Awaitable[tuple[str, dict[str, str]]]],
+        parse: Callable[[Any], list[ParsedEvent]],
+        name: str,
+    ) -> None:
+        """Keep a WebSocket open, reconnecting with fresh credentials."""
+        session = async_get_clientsession(self.hass)
+        delay = 5
+        while not self._stopping:
+            try:
+                url, headers = await connect_info()
+                async with session.ws_connect(url, headers=headers, heartbeat=60) as ws:
+                    self._ws = ws
+                    _LOGGER.info("Connected to %s events", name)
+                    self._set_connected(True)
+                    delay = 5
+                    async for msg in ws:
+                        if msg.type == aiohttp.WSMsgType.TEXT:
+                            _LOGGER.debug("%s WS: %s", name, msg.data[:2000])
+                            self._apply_events(parse(msg.data), "websocket")
+                        elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+                            break
+            except asyncio.CancelledError:
+                raise
+            except KenwoodWorldAuthError as err:
+                _LOGGER.error("%s authentication failed: %s", name, err)
+                self._set_connected(False)
+                self.entry.async_start_reauth(self.hass)
+                return
+            except (aiohttp.ClientError, KenwoodWorldError, asyncio.TimeoutError) as err:
+                _LOGGER.warning("%s WebSocket error: %s", name, err)
+            finally:
+                self._ws = None
+            self._set_connected(False)
+            if self._stopping:
+                return
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 300)
+
+    async def _stop_ws(self) -> None:
+        if self._ws is not None and not self._ws.closed:
+            await self._ws.close()
+        if self._ws_task:
+            self._ws_task.cancel()
+            try:
+                await self._ws_task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+            self._ws_task = None
 
     def _persist_refresh_token(self, token: str | None) -> None:
         if token and token != self.entry.data.get(CONF_REFRESH_TOKEN):
@@ -142,6 +198,14 @@ class WorldHub(BaseHub):
         self._persist_refresh_token(self.api.refresh_token)
         await self.api.get_user()
         await self._load_appliances()
+        if any(a.socket_type == EVENTS_TYPE_WS for a in self.appliances.values()):
+            # The app opens a plain WebSocket for appliances with socket_type "ws".
+            self._ws_task = self.entry.async_create_background_task(
+                self.hass,
+                self._ws_forever(self._ws_connect_info, parse_payload, "Kenwood World"),
+                "kenwood_world_websocket",
+            )
+            return
         try:
             await self._start_listener()
         except KenwoodWorldAuthError:
@@ -150,8 +214,15 @@ class WorldHub(BaseHub):
             _LOGGER.warning("Realtime events not available yet: %s", err)
             self._schedule_reconnect()
 
+    async def _ws_connect_info(self) -> tuple[str, dict[str, str]]:
+        await self.api.ensure_token()
+        self._persist_refresh_token(self.api.refresh_token)
+        url = await self.api.get_web_events_url(self.entry.data[CONF_MQTT_CLIENT_ID])
+        return url, self.api.auth_header()
+
     async def async_unload(self) -> None:
         await super().async_unload()
+        await self._stop_ws()
         if self._reconnect_unsub:
             self._reconnect_unsub()
             self._reconnect_unsub = None
@@ -165,9 +236,15 @@ class WorldHub(BaseHub):
             if isinstance(catalogue, dict):
                 catalogue_id = catalogue.get("id")
                 model = catalogue.get("name")
+                kind = catalogue.get("type")
             else:  # may be just a URI or an id
                 catalogue_id = str(catalogue).rstrip("/").rsplit("/", 1)[-1]
-                model = None
+                model = kind = None
+            socket_type = item.get("socket_type")
+            if kind == "local":
+                # Bluetooth-only devices (e.g. the kitchen scale) never reach the cloud.
+                _LOGGER.debug("Skipping local appliance %s", model)
+                continue
             catalogue_id = str(catalogue_id) if catalogue_id is not None else None
             model = model or CONNECTED_APPLIANCES.get(catalogue_id or "", "Appliance")
             appliance_id = str(item.get("id"))
@@ -178,10 +255,11 @@ class WorldHub(BaseHub):
                 catalogue_id=catalogue_id,
                 native_id=item.get("native_id"),
                 raw=item,
+                socket_type=socket_type,
             )
         _LOGGER.debug(
             "Kenwood World appliances: %s",
-            {k: (a.model, a.catalogue_id) for k, a in self.appliances.items()},
+            {k: (a.model, a.catalogue_id, a.socket_type) for k, a in self.appliances.items()},
         )
 
     async def _start_listener(self) -> None:
@@ -233,31 +311,29 @@ class MeHub(BaseHub):
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         super().__init__(hass, entry)
-        self._session = async_get_clientsession(hass)
-        self.api = KenwoodMeApi(self._session, entry.data[CONF_REFRESH_TOKEN])
-        self._task: asyncio.Task | None = None
-        self._ws: aiohttp.ClientWebSocketResponse | None = None
+        self.api = KenwoodMeApi(async_get_clientsession(hass), entry.data[CONF_REFRESH_TOKEN])
 
     async def async_setup(self) -> None:
         await self.api.refresh()
         self._persist_refresh_token(self.api.refresh_token)
         await self.api.get_user()
         self._load_appliances()
-        self._task = self.entry.async_create_background_task(
-            self.hass, self._ws_loop(), "kenwood_me_websocket"
+        self._ws_task = self.entry.async_create_background_task(
+            self.hass,
+            self._ws_forever(self._ws_connect_info, parse_kos_message, "Kenwood Me"),
+            "kenwood_me_websocket",
         )
+
+    async def _ws_connect_info(self) -> tuple[str, dict[str, str]]:
+        # The idToken in the URL expires: refresh before every (re)connection.
+        self.api._expires_at = 0  # noqa: SLF001
+        await self.api.ensure_token()
+        self._persist_refresh_token(self.api.refresh_token)
+        return self.api.websocket_url(), {}
 
     async def async_unload(self) -> None:
         await super().async_unload()
-        if self._ws is not None and not self._ws.closed:
-            await self._ws.close()
-        if self._task:
-            self._task.cancel()
-            try:
-                await self._task
-            except (asyncio.CancelledError, Exception):  # noqa: BLE001
-                pass
-            self._task = None
+        await self._stop_ws()
 
     def _load_appliances(self) -> None:
         for device in self.api.devices():
@@ -279,42 +355,3 @@ class MeHub(BaseHub):
             "Kenwood Me appliances: %s",
             {k: a.model for k, a in self.appliances.items()},
         )
-
-    async def _ws_loop(self) -> None:
-        """Keep the notifications WebSocket open, reconnecting on failure."""
-        delay = 5
-        while not self._stopping:
-            try:
-                await self.api.ensure_token()
-                self._persist_refresh_token(self.api.refresh_token)
-                async with self._session.ws_connect(
-                    self.api.websocket_url(), heartbeat=60
-                ) as ws:
-                    self._ws = ws
-                    _LOGGER.info("Connected to Kenwood Me notifications")
-                    self._set_connected(True)
-                    delay = 5
-                    async for msg in ws:
-                        if msg.type == aiohttp.WSMsgType.TEXT:
-                            _LOGGER.debug("WS: %s", msg.data[:2000])
-                            self._apply_events(parse_kos_message(msg.data), "websocket")
-                        elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
-                            break
-            except asyncio.CancelledError:
-                raise
-            except KenwoodWorldAuthError as err:
-                _LOGGER.error("Kenwood Me authentication failed: %s", err)
-                self._set_connected(False)
-                self.entry.async_start_reauth(self.hass)
-                return
-            except (aiohttp.ClientError, KenwoodWorldError, asyncio.TimeoutError) as err:
-                _LOGGER.warning("Kenwood Me WebSocket error: %s", err)
-            finally:
-                self._ws = None
-            self._set_connected(False)
-            if self._stopping:
-                return
-            # The idToken in the URL expires: force a refresh before reconnecting.
-            self.api._expires_at = 0  # noqa: SLF001
-            await asyncio.sleep(delay)
-            delay = min(delay * 2, 300)

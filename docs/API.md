@@ -44,8 +44,8 @@ annotazioni Retrofit `@Field`) e non in Basic Auth.
 
 | Metodo | Percorso | Note |
 |---|---|---|
-| GET | `api/v1/users/me/` | utente (`id`, `uri`, `email`, …) |
-| GET | `{user_uri}/appliances` | `{"results": [UserAppliance]}` (**da verificare**) |
+| GET | `api/v1/users/me` | utente (`id`, `uri`, …). ✅ verificato; **con la `/` finale risponde 404** |
+| GET | `{user_uri}/appliances` | `{"query", "results": [UserAppliance], "meta": {page, per_page, num_results, total}}` ✅ verificato |
 | GET | `{user_uri}/appliances/{applianceId}` | dettaglio |
 | POST | `{user_uri}/appliances/{applianceId}/operate` | `{"command": ..., "value": ...}` |
 | GET | `{user_uri}/events?type=<tipo>&client_id=<uuid>` | credenziali del canale eventi |
@@ -54,22 +54,50 @@ annotazioni Retrofit `@Field`) e non in Basic Auth.
 `UserAppliance`: `id`, `uri`, `alias`, `appliance`, `native_id`, `status`,
 `created_at`, `socket_type`, `info[] {title, value}`.
 
-`<tipo>` del canale (`EventsChannelType`): `ws`, `mqtt`, `mqtt-ws`, `mqtt5`,
-`mqtt5-ws`, `none`.
+`<tipo>` del canale: il server accetta solo **`ws`, `mqtt`, `mqtt5`**
+(risposta 400: "Invalid type, it should be either ws, mqtt or mqtt5").
 
-## Canale eventi (MQTT)
+`UserAppliance` reale (verificato, valori anonimizzati):
 
-Risposta di `/events` (`MqttEventsChannelDetails`):
+```json
+{"id": "01923d40-…", "uri": "/api/v1/users/<uid>/appliances/01923d40-…",
+ "created_at": 1727604463, "native_id": "98CDAC……", "claim_type": "P",
+ "alias": null, "socket_type": "ws",
+ "appliance": {"id": 209, "name": "Cooking Chef XL", "category": "Standmixer",
+               "type": "smart", "analytics_id": "cooking-chef-xl-209", …}}
+```
+
+`socket_type` (`ws` | `mqtt` | `none`/null) decide quale canale usa l'app
+(`EventsSocketControllerInput.requiredSocketType`). Cooking Chef XL e kCook
+Multi hanno `ws`. La bilancia (id 172) ha `type: "local"` e `socket_type: null`:
+è solo Bluetooth.
+
+Il login restituisce già l'utente completo in `user` (`id`, `uri`, `email`,
+`locale`, `organization {id: 2, name: "Kenwood"}`, …), e `expires_in` vale 86400.
+
+## Canale eventi WebSocket (`type=ws`)
+
+`WebEventsChannelDetails {events_url}`: l'app apre un WebSocket semplice
+(OkHttp) verso `events_url`. È il canale usato dai robot con `socket_type: "ws"`.
+**Da verificare:** il formato di `events_url` e dei messaggi.
+
+## Canale eventi MQTT (`type=mqtt` / `mqtt5`)
+
+Risposta reale (verificata):
 
 ```json
 {
-  "connection": {"host": "...", "port": 443, "username": "...", "password": "...",
-                  "client_id": "...", "keep_alive": 60, "scheme": "WSS|MQTTS"},
-  "events":  {"topic": "..."},
-  "control": {"topic": "..."},
-  "last_will": {"topic": "...", "message": "...", "delay": 0, "qos": 1}
+  "connection": {"host": "mqtt.getdrop.io", "port": 443, "scheme": "wss",
+                  "username": "user-<uid>", "password": "…",
+                  "client_id": "<uid>-<uuid>", "keep_alive": 60},
+  "control": [{"topic": "drop/users/<uid>/cmds"}],
+  "events":  [{"topic": "drop/users/<uid>/clients/<uid>-<uuid>/events"}],
+  "last_will": {"delay": 10, "qos": 2, "topic": "drop/subscriptions/client-died",
+                "message": "{\"client_id\":\"<uid>-<uuid>\",\"user_id\":<uid>}"}
 }
 ```
+
+Nota: `events` e `control` sono **liste** di oggetti `{topic}`.
 
 Con `WSS` l'app si connette via WebSocket al percorso `/mqtt`. Ci si
 iscrive al topic `events`. Ogni messaggio è un `SocketEventHolder`:

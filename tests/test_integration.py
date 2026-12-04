@@ -199,13 +199,13 @@ async def test_setup_me_and_push(hass: HomeAssistant) -> None:
         self.user = KOS_USER
         return KOS_USER
 
-    async def fake_loop(self):
+    async def fake_loop(self, *args):
         self._set_connected(True)
 
     api = "custom_components.kenwood_world.kos_api.KenwoodMeApi"
     with patch(f"{api}.refresh", AsyncMock(return_value={})), patch(
         f"{api}.get_user", fake_get_user
-    ), patch.object(MeHub, "_ws_loop", fake_loop):
+    ), patch.object(MeHub, "_ws_forever", fake_loop):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
 
@@ -250,4 +250,72 @@ async def test_setup_me_and_push(hass: HomeAssistant) -> None:
     assert hass.states.get("sensor.cooking_chef_program").state == "Cottura"
     assert hass.states.get("binary_sensor.cooking_chef_heating").state == "on"
 
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+# Shape of the real GET {user_uri}/appliances response (ids anonymised).
+REAL_APPLIANCES = [
+    {
+        "id": "01a24253-0000-0000-0000-000000000001",
+        "uri": "/api/v1/users/1/appliances/01a24253-0000-0000-0000-000000000001",
+        "native_id": "AABBCCDDEEFF",
+        "appliance": {"id": 168, "name": "kCook Multi", "category": "Robot", "type": "smart"},
+        "claim_type": "P",
+        "alias": None,
+        "socket_type": "ws",
+    },
+    {
+        "id": "01923d40-0000-0000-0000-000000000002",
+        "native_id": "112233445566",
+        "appliance": {"id": 209, "name": "Cooking Chef XL", "category": "Standmixer", "type": "smart"},
+        "alias": None,
+        "socket_type": "ws",
+    },
+    {
+        "id": "017c3cce-0000-0000-0000-000000000003",
+        "native_id": "665544332211",
+        "appliance": {"id": 172, "name": "Scale", "category": "Scale", "type": "local"},
+        "alias": None,
+        "socket_type": None,
+    },
+]
+
+
+async def test_world_ws_appliances(hass: HomeAssistant) -> None:
+    """Appliances with socket_type ws use the WebSocket channel; the scale is skipped."""
+    from custom_components.kenwood_world.hub import WorldHub
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="world_1",
+        data={
+            "platform": "world",
+            "email": "a@b.c",
+            "base_url": "https://api.getdrop.io/",
+            "user_id": "1",
+            "refresh_token": "rt",
+            "mqtt_client_id": "cid",
+        },
+    )
+    entry.add_to_hass(hass)
+    started = {}
+
+    async def fake_ws(self, connect_info, parse, name):
+        started["name"] = name
+        self._set_connected(True)
+
+    api = "custom_components.kenwood_world.api.KenwoodWorldApi"
+    with patch(f"{api}.refresh", AsyncMock(return_value={})), patch(
+        f"{api}.get_user", AsyncMock(return_value=USER)
+    ), patch(f"{api}.user_uri", "/api/v1/users/1"), patch(
+        f"{api}.get_user_appliances", AsyncMock(return_value=REAL_APPLIANCES)
+    ), patch.object(WorldHub, "_ws_forever", fake_ws):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    hub = entry.runtime_data
+    assert started["name"] == "Kenwood World"
+    assert sorted(a.model for a in hub.appliances.values()) == ["Cooking Chef XL", "kCook Multi"]
+    assert hass.states.get("sensor.kcook_multi_status") is not None
+    assert hass.states.get("sensor.cooking_chef_xl_status") is not None
     assert await hass.config_entries.async_unload(entry.entry_id)

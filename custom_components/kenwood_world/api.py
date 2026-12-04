@@ -13,6 +13,7 @@ import aiohttp
 from .const import (
     DEFAULT_BASE_URL,
     EVENTS_CHANNEL_TYPES,
+    EVENTS_TYPE_WS,
     OAUTH_CLIENT_ID,
     OAUTH_CLIENT_SECRET,
     TOKEN_PATH,
@@ -70,6 +71,13 @@ class MqttChannel:
 
 
 def _topic(value: Any) -> str | None:
+    # The live server returns a list: "events": [{"topic": "..."}]
+    if isinstance(value, list):
+        for item in value:
+            topic = _topic(item)
+            if topic:
+                return topic
+        return None
     if isinstance(value, dict):
         return value.get("topic")
     if isinstance(value, str):
@@ -225,26 +233,51 @@ class KenwoodWorldApi:
             return body
         return []
 
+    async def get_events_details(self, channel_type: str, client_id: str) -> Any:
+        """GET {user_uri}/events?type=<ws|mqtt|mqtt5>&client_id=<uuid>."""
+        body = await self.request(
+            "GET",
+            f"{self.user_uri}/events",
+            params={"type": channel_type, "client_id": client_id},
+        )
+        _LOGGER.debug("Events channel (%s): %s", channel_type, _redact(body))
+        return body
+
     async def get_events_channel(self, client_id: str) -> MqttChannel:
         """Ask the backend for MQTT broker credentials and topics."""
         last_err: Exception | None = None
         for channel_type in EVENTS_CHANNEL_TYPES:
             try:
-                body = await self.request(
-                    "GET",
-                    f"{self.user_uri}/events",
-                    params={"type": channel_type, "client_id": client_id},
-                )
+                body = await self.get_events_details(channel_type, client_id)
             except KenwoodWorldAuthError:
                 raise
             except KenwoodWorldError as err:
                 last_err = err
                 continue
-            _LOGGER.debug("Events channel (%s): %s", channel_type, _redact(body))
             if isinstance(body, dict) and body.get("connection"):
                 return MqttChannel.from_json(body)
             last_err = KenwoodWorldError(f"Unsupported events channel: {_redact(body)}")
         raise last_err or KenwoodWorldError("No events channel available")
+
+    async def get_web_events_url(self, client_id: str) -> str:
+        """URL of the plain WebSocket events channel (socket_type "ws")."""
+        body = await self.get_events_details(EVENTS_TYPE_WS, client_id)
+        url = None
+        if isinstance(body, dict):
+            url = body.get("events_url") or body.get("url")
+            if not url and isinstance(body.get("events"), (dict, list)):
+                url = _topic(body["events"])  # defensive: unknown shape
+        if not url:
+            raise KenwoodWorldError(f"No events_url in ws channel: {_redact(body)}")
+        return url
+
+    def auth_header(self) -> dict[str, str]:
+        """Authorization header with the current access token."""
+        return {"Authorization": f"{self._token_type} {self._access_token}"}
+
+    async def ensure_token(self) -> None:
+        """Public wrapper used by the WebSocket loop."""
+        await self._ensure_token()
 
     async def operate(self, appliance_id: str, command: str, value: Any) -> Any:
         """POST {user_uri}/appliances/{id}/operate (ApplianceOperateBody)."""
@@ -273,11 +306,26 @@ _SECRET_KEYS = {
 }
 
 
+def _mask_query(url: str) -> str:
+    """Keep the parameter names of a URL query, hide their values."""
+    if "?" not in url:
+        return url
+    base, query = url.split("?", 1)
+    parts = [p.split("=", 1)[0] + "=***" for p in query.split("&") if p]
+    return f"{base}?{'&'.join(parts)}"
+
+
 def _redact(data: Any) -> Any:
     """Hide secrets in debug logs."""
     if isinstance(data, dict):
         return {
-            k: ("***" if k.lower() in _SECRET_KEYS else _redact(v))
+            k: (
+                "***"
+                if k.lower() in _SECRET_KEYS
+                else _mask_query(v)
+                if isinstance(v, str) and "://" in v and "?" in v
+                else _redact(v)
+            )
             for k, v in data.items()
         }
     if isinstance(data, list):

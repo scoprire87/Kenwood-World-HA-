@@ -104,3 +104,26 @@ def test_idle_status_clears_timers():
     state.apply(ev.ParsedEvent("1", "remaining_time", 60))
     state.apply(ev.ParsedEvent("1", "status", "kitchenos:DeviceState:Ready"))
     assert state.number("remaining_time") is None
+
+
+def test_mqtt_channel_topics_as_lists():
+    """The live server wraps topics in lists."""
+    import importlib, sys, types
+    from unittest import mock
+    # api.py imports aiohttp and const relatively; load through the package path
+    root = _PATH.parents[0]
+    pkg = types.ModuleType("kwpkg"); pkg.__path__ = [str(root)]
+    sys.modules["kwpkg"] = pkg
+    try:
+        api = importlib.import_module("kwpkg.api")
+    except ImportError:  # aiohttp missing in a bare environment
+        return
+    ch = api.MqttChannel.from_json({
+        "connection": {"host": "mqtt.getdrop.io", "port": 443, "scheme": "wss",
+                       "username": "user-1", "password": "x", "client_id": "1-abc", "keep_alive": 60},
+        "control": [{"topic": "drop/users/1/cmds"}],
+        "events": [{"topic": "drop/users/1/clients/1-abc/events"}],
+    })
+    assert ch.scheme == "WSS"
+    assert ch.events_topic == "drop/users/1/clients/1-abc/events"
+    assert ch.control_topic == "drop/users/1/cmds"

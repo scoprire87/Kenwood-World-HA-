@@ -20,7 +20,10 @@ OAUTH_CLIENT_ID = "ad87ad75-c167-41b4-8e10-fda2a94c83d6"
 OAUTH_CLIENT_SECRET = "yKWg6EgJ8HXyQLNf0zn4f3jLx2toM3xO"
 
 # Event channel types accepted by GET {user_uri}/events?type=...
-EVENTS_CHANNEL_TYPES = ("mqtt-ws", "mqtt", "mqtt5-ws", "mqtt5")
+# (server: "Invalid type, it should be either ws, mqtt or mqtt5").
+# The app picks the channel from each appliance's "socket_type".
+EVENTS_TYPE_WS = "ws"
+EVENTS_CHANNEL_TYPES = ("mqtt", "mqtt5")
 
 # Config entry keys
 CONF_BASE_URL = "base_url"

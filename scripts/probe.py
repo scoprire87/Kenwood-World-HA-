@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Probe the Kenwood World / Kenwood Me cloud with your own account.
 
-It logs in, lists your appliances, fetches the realtime channel and prints the
-MQTT messages it receives. Secrets are masked in the output, so you can paste
+It logs in, lists your appliances, fetches the realtime channels (WebSocket and
+MQTT) and prints the messages it receives. Secrets are masked in the output, so you can paste
 it in an issue to help map the event format.
 
     pip install aiohttp paho-mqtt
@@ -86,10 +86,11 @@ async def main() -> None:
         appliances_body = await try_get(api, f"{api.user_uri}/appliances")
         if appliances_body is None:
             await try_get(api, "api/v1/users/me/appliances")
-        for appliance in api_mod_results(appliances_body):
-            await try_get(api, f"{api.user_uri}/appliances/{appliance.get('id')}")
 
         client_id = str(uuid.uuid4())
+        ws_body = await try_get(
+            api, f"{api.user_uri}/events", params={"type": "ws", "client_id": client_id}
+        )
         channel = None
         for channel_type in const.EVENTS_CHANNEL_TYPES:
             body = await try_get(
@@ -97,27 +98,73 @@ async def main() -> None:
             )
             if isinstance(body, dict) and body.get("connection") and channel is None:
                 channel = api_mod.MqttChannel.from_json(body)
-        if channel is None:
-            print("\n!!! No MQTT events channel found, stopping here.")
-            return
 
-        loop = asyncio.get_running_loop()
+        print(f"\nListening for {args.listen}s on every channel... use the appliance now.")
+        tasks = []
+        ws_url = None
+        if isinstance(ws_body, dict):
+            ws_url = ws_body.get("events_url") or ws_body.get("url")
+        if ws_url:
+            tasks.append(listen_ws(session, ws_url, api.auth_header(), args.listen))
+        else:
+            print("!!! No events_url for the ws channel")
+        if channel is not None:
+            tasks.append(listen_mqtt(channel, client_id, args.listen))
+        else:
+            print("!!! No MQTT channel")
+        await asyncio.gather(*tasks, return_exceptions=False)
+        print("\n=== done")
 
-        def on_message(topic: str, payload: bytes) -> None:
-            print(f"\n<<< {topic}\n{payload.decode('utf-8', 'replace')}")
-            for event in events.parse_payload(payload):
-                print(f"    parsed: appliance={event.appliance_id} type={event.type} value={event.value!r}")
 
-        def on_conn(ok: bool, rc: int) -> None:
-            print(f"--- MQTT connected={ok} rc={rc}")
+async def listen_ws(session: aiohttp.ClientSession, url: str, headers: dict, seconds: int) -> None:
+    """Listen to the plain WebSocket events channel (socket_type "ws")."""
+    shown = api_mod._mask_query(url)  # noqa: SLF001
+    print(f"--- WS connecting to {shown}")
+    try:
+        async with session.ws_connect(url, headers=headers, heartbeat=60) as ws:
+            print("--- WS connected")
+            try:
+                async with asyncio.timeout(seconds):
+                    async for msg in ws:
+                        if msg.type == aiohttp.WSMsgType.TEXT:
+                            print(f"\n<<< WS\n{msg.data}", flush=True)
+                            for event in events.parse_payload(msg.data):
+                                print(f"    parsed: appliance={event.appliance_id} type={event.type} value={event.value!r}")
+                        else:
+                            print(f"--- WS {msg.type} {msg.data!r}", flush=True)
+            except TimeoutError:
+                pass
+            print(f"--- WS closed (code={ws.close_code})")
+    except Exception as err:  # noqa: BLE001
+        print(f"!!! WS error: {type(err).__name__}: {err}")
 
-        listener = mqtt_mod.EventsListener(loop, channel, client_id, on_message, on_conn)
+
+async def listen_mqtt(channel, client_id: str, seconds: int) -> None:  # noqa: ANN001
+    """Listen to the MQTT events channel."""
+    loop = asyncio.get_running_loop()
+
+    def on_message(topic: str, payload: bytes) -> None:
+        print(f"\n<<< MQTT {topic}\n{payload.decode('utf-8', 'replace')}", flush=True)
+        for event in events.parse_payload(payload):
+            print(f"    parsed: appliance={event.appliance_id} type={event.type} value={event.value!r}")
+
+    def on_conn(ok: bool, rc: int) -> None:
+        print(f"--- MQTT connected={ok} rc={rc} (topic {channel.events_topic})", flush=True)
+
+    listener = mqtt_mod.EventsListener(loop, channel, client_id, on_message, on_conn)
+
+    def on_log(client, userdata, level, buf) -> None:  # noqa: ANN001
+        if level <= 16:  # paho: ERR=8, WARNING=16
+            loop.call_soon_threadsafe(print, f"--- MQTT log: {buf}")
+
+    listener._client.on_log = on_log  # noqa: SLF001
+    try:
         await listener.async_start()
-        print(f"\nListening for {args.listen}s... use the appliance now.")
-        try:
-            await asyncio.sleep(args.listen)
-        finally:
-            await listener.async_stop()
+        await asyncio.sleep(seconds)
+    except Exception as err:  # noqa: BLE001
+        print(f"!!! MQTT error: {type(err).__name__}: {err}")
+    finally:
+        await listener.async_stop()
 
 
 def _safe_uri(api) -> str:  # noqa: ANN001
