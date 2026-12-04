@@ -22,7 +22,9 @@ entrambe le app, aggiungi l'integrazione due volte, una per app.
 
 ## Cosa fa
 
-Gli aggiornamenti arrivano in tempo reale (push via MQTT o WebSocket, nessun polling).
+Gli aggiornamenti arrivano in tempo reale (push via WebSocket, nessun polling).
+Verificato con un kCook Multi Smart: stato, temperatura, temperatura impostata,
+velocità e tempo trascorso (senza timer il kCook conta in avanti).
 
 | Entità | Tipo |
 |---|---|
@@ -41,8 +43,12 @@ Il controllo remoto (avviare programmi) non c'è ancora: vedi [docs/API.md](docs
 ## Installazione
 
 ### HACS (repository personalizzato)
-1. HACS → menu ⋮ → *Repository personalizzati* → aggiungi l'URL di questo repo, categoria *Integrazione*.
-2. Installa **Kenwood World** e riavvia Home Assistant.
+Il repository deve essere **pubblico** (HACS non legge i repository privati).
+
+1. HACS → menu ⋮ in alto a destra → *Repository personalizzati*.
+2. Repository: `https://github.com/scoprire87/Kenwood-World-HA-`, tipo *Integrazione* → *Aggiungi*.
+3. Cerca **Kenwood World & Kenwood Me** in HACS → *Scarica* (scegli l'ultima release).
+4. Riavvia Home Assistant.
 
 ### Manuale
 Copia `custom_components/kenwood_world` nella cartella `config/custom_components/`
