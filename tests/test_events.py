@@ -127,3 +127,39 @@ def test_mqtt_channel_topics_as_lists():
     assert ch.scheme == "WSS"
     assert ch.events_topic == "drop/users/1/clients/1-abc/events"
     assert ch.control_topic == "drop/users/1/cmds"
+
+
+def _ws(type_, value):
+    return (
+        '{"user_id":1,"appliance_id":"01a24253-0000-0000-0000-000000000001",'
+        '"native_id":"AABBCCDDEEFF","step_id":null,"preset_id":null,'
+        f'"event":{{"type":"{type_}","value":{value},"timestamp":1}}}}'
+    ).encode()
+
+
+def test_real_ws_messages():
+    state = ev.ApplianceState()
+    for payload in (_ws("Status", '"ready"'), _ws("Temperature", 91), _ws("TemperatureSetpoint", 60)):
+        [event] = ev.parse_payload(payload)
+        assert event.appliance_id == "01a24253-0000-0000-0000-000000000001"
+        state.apply(event)
+    assert state.values[ev.STATUS] == "ready"
+    assert state.values[ev.TEMPERATURE] == 91
+
+
+def test_remaining_time_counting_up_is_elapsed():
+    state = ev.ApplianceState()
+    for value in (538, 539, 540):
+        [event] = ev.parse_payload(_ws("RemainingTime", value))
+        state.apply(event)
+    assert ev.REMAINING_TIME not in state.values
+    assert state.values[ev.ELAPSED_TIME] == 540
+
+
+def test_remaining_time_counting_down():
+    state = ev.ApplianceState()
+    for value in (600, 599, 598):
+        [event] = ev.parse_payload(_ws("RemainingTime", value))
+        state.apply(event)
+    assert state.values[ev.REMAINING_TIME] == 598
+    assert ev.ELAPSED_TIME not in state.values

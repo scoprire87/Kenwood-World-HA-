@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import logging
+import re
 import time
 from typing import Any
 from urllib.parse import urljoin
@@ -306,8 +307,12 @@ _SECRET_KEYS = {
 }
 
 
+_JWT_RE = re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
+
+
 def _mask_query(url: str) -> str:
-    """Keep the parameter names of a URL query, hide their values."""
+    """Hide tokens in a URL: JWTs anywhere and every query value."""
+    url = _JWT_RE.sub("***", url)
     if "?" not in url:
         return url
     base, query = url.split("?", 1)
@@ -323,7 +328,7 @@ def _redact(data: Any) -> Any:
                 "***"
                 if k.lower() in _SECRET_KEYS
                 else _mask_query(v)
-                if isinstance(v, str) and "://" in v and "?" in v
+                if isinstance(v, str) and "://" in v
                 else _redact(v)
             )
             for k, v in data.items()

@@ -178,15 +178,32 @@ class ApplianceState:
     values: dict[str, Any] = field(default_factory=dict)
     last_event: dict[str, Any] | None = None
     connected: bool = False
+    _last_remaining: float | None = None
+    _count_up: bool = False
 
     def apply(self, event: ParsedEvent) -> None:
         """Merge an event into the state."""
+        if event.type == REMAINING_TIME and self._is_counting_up(event.value):
+            # Without a timer the kCook sends "RemainingTime" that grows by one
+            # every second: it is really the elapsed time.
+            self.values.pop(REMAINING_TIME, None)
+            self.values[ELAPSED_TIME] = event.value
+            self._last_remaining = to_number(event.value)
+            self._record(event)
+            return
+        if event.type == REMAINING_TIME:
+            self._last_remaining = to_number(event.value)
         self.values[event.type] = event.value
         if event.type == STATUS and last_segment(event.value) in _IDLE_STATUS:
             for key in (REMAINING_TIME, ELAPSED_TIME, PROGRESS, PROGRAM_PROGRESS):
                 self.values.pop(key, None)
+            self._last_remaining = None
+            self._count_up = False
         if event.type in _IMPLIED_STATUS:
             self.values[STATUS] = _IMPLIED_STATUS[event.type]
+        self._record(event)
+
+    def _record(self, event: ParsedEvent) -> None:
         self.last_event = {
             "type": event.type,
             "value": event.value,
@@ -194,6 +211,18 @@ class ApplianceState:
             "description": event.description,
         }
         self.connected = True
+
+    def _is_counting_up(self, value: Any) -> bool:
+        """True when RemainingTime grows by a few seconds since the last one."""
+        new = to_number(value)
+        old = self._last_remaining
+        if new is None or old is None:
+            return False
+        if 0 <= new - old <= 5 and new != old:
+            self._count_up = True
+        elif new < old:
+            self._count_up = False
+        return self._count_up
 
     @property
     def status(self) -> str | None:

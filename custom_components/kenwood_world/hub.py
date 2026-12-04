@@ -24,7 +24,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later
 
-from .api import KenwoodWorldApi, KenwoodWorldAuthError, KenwoodWorldError
+from .api import KenwoodWorldApi, KenwoodWorldAuthError, KenwoodWorldError, _mask_query
 from .const import (
     CONF_BASE_URL,
     CONF_MQTT_CLIENT_ID,
@@ -119,7 +119,7 @@ class BaseHub:
                 self.entry.async_start_reauth(self.hass)
                 return
             except (aiohttp.ClientError, KenwoodWorldError, asyncio.TimeoutError) as err:
-                _LOGGER.warning("%s WebSocket error: %s", name, err)
+                _LOGGER.warning("%s WebSocket error: %s", name, _mask_query(str(err)))
             finally:
                 self._ws = None
             self._set_connected(False)

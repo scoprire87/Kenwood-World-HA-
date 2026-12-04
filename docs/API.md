@@ -124,8 +124,26 @@ programmed, action_required, keep_warm, delay_start, operating, unknown.
 
 Temperatura: `{"value": 80, "unit": "c"}`. Peso: `{"value": ..., "timestamp": ...}`.
 
-**Da verificare:** la grafia esatta di `type` sul filo, l'unità dei tempi
-(probabilmente secondi) e se `appliance_id` è l'id di `UserAppliance`.
+### Canale WebSocket (verificato 2026-12-04)
+
+`GET {user_uri}/events?type=ws&client_id=<uuid>` → `{"events_url": "wss://events.getdrop.io/ws/user/<JWT>"}`.
+Il JWT è **nel percorso** (va trattato come un segreto). È un WebSocket
+semplice: ogni messaggio testo è un evento.
+
+```json
+{"user_id": 1, "appliance_id": "<UUID della UserAppliance>", "native_id": "<MAC>",
+ "step_id": null, "preset_id": null,
+ "event": {"type": "RemainingTime", "value": 539, "timestamp": 1764850000}}
+```
+
+- `type` è in CamelCase (`Status`, `Temperature`, `TemperatureSetpoint`,
+  `Setting`, `RemainingTime`...); `appliance_id` è l'`id` (UUID) di
+  `UserAppliance`.
+- Alla connessione il server rimanda gli ultimi stati noti.
+- Tempi in secondi. Senza timer impostato `RemainingTime` **conta in avanti**
+  (tempo trascorso, +1 al secondo); l'integrazione lo riconosce e lo mostra
+  come tempo trascorso.
+- `Setting` (es. 483): significato ancora da capire.
 
 ## Comandi
 

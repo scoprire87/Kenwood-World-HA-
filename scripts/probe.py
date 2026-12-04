@@ -136,7 +136,7 @@ async def listen_ws(session: aiohttp.ClientSession, url: str, headers: dict, sec
                 pass
             print(f"--- WS closed (code={ws.close_code})")
     except Exception as err:  # noqa: BLE001
-        print(f"!!! WS error: {type(err).__name__}: {err}")
+        print(f"!!! WS error: {type(err).__name__}: {api_mod._mask_query(str(err))}")  # noqa: SLF001
 
 
 async def listen_mqtt(channel, client_id: str, seconds: int) -> None:  # noqa: ANN001
