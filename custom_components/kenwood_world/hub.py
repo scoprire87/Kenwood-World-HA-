@@ -24,7 +24,13 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later
 
-from .api import KenwoodWorldApi, KenwoodWorldAuthError, KenwoodWorldError, _mask_query
+from .api import (
+    KenwoodWorldApi,
+    KenwoodWorldAuthError,
+    KenwoodWorldError,
+    _mask_query,
+    setting_value_names,
+)
 from .const import (
     CONF_BASE_URL,
     CONF_MQTT_CLIENT_ID,
@@ -36,7 +42,7 @@ from .const import (
     PLATFORM_WORLD,
     SIGNAL_APPLIANCE_UPDATE,
 )
-from .events import ApplianceState, ParsedEvent, parse_kos_message, parse_payload
+from .events import SETTING, SETTING_LABEL, ApplianceState, ParsedEvent, parse_kos_message, parse_payload
 from .kos_api import KenwoodMeApi
 from .mqtt_client import EventsListener
 
@@ -59,6 +65,7 @@ class Appliance:
     raw: dict[str, Any]
     platform: str = PLATFORM_WORLD
     socket_type: str | None = None
+    setting_names: dict[str, str] = field(default_factory=dict)
     state: ApplianceState = field(default_factory=ApplianceState)
 
     @property
@@ -163,6 +170,10 @@ class BaseHub:
                 _LOGGER.debug("Event for unknown appliance %s", event.appliance_id)
                 continue
             appliance.state.apply(event)
+            if event.type == SETTING:
+                raw = appliance.state.text(SETTING)
+                label = appliance.setting_names.get(raw or "")
+                appliance.state.values[SETTING_LABEL] = label or raw
             touched.add(appliance.uid)
         for uid in touched:
             async_dispatcher_send(self.hass, SIGNAL_APPLIANCE_UPDATE.format(uid))
@@ -256,11 +267,26 @@ class WorldHub(BaseHub):
                 native_id=item.get("native_id"),
                 raw=item,
                 socket_type=socket_type,
+                setting_names=await self._setting_names(catalogue_id),
             )
         _LOGGER.debug(
             "Kenwood World appliances: %s",
             {k: (a.model, a.catalogue_id, a.socket_type) for k, a in self.appliances.items()},
         )
+
+    async def _setting_names(self, catalogue_id: str | None) -> dict[str, str]:
+        """Labels of the raw "Setting" values, from the model definition."""
+        if not catalogue_id:
+            return {}
+        try:
+            names = setting_value_names(await self.api.get_catalogue_appliance(catalogue_id))
+        except KenwoodWorldAuthError:
+            raise
+        except KenwoodWorldError as err:
+            _LOGGER.debug("No definition for appliance %s: %s", catalogue_id, err)
+            return {}
+        _LOGGER.debug("Setting values of appliance %s: %s", catalogue_id, names)
+        return names
 
     async def _start_listener(self) -> None:
         client_id = self.entry.data[CONF_MQTT_CLIENT_ID]

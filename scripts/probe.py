@@ -87,6 +87,13 @@ async def main() -> None:
         if appliances_body is None:
             await try_get(api, "api/v1/users/me/appliances")
 
+        results = (appliances_body or {}).get("results") if isinstance(appliances_body, dict) else None
+        for item in results or []:
+            catalogue = item.get("appliance") if isinstance(item, dict) else None
+            if isinstance(catalogue, dict) and catalogue.get("id") is not None:
+                definition = await try_get(api, f"api/v1/appliances/{catalogue['id']}")
+                print(f"    setting values: {api_mod.setting_value_names(definition)}")
+
         client_id = str(uuid.uuid4())
         ws_body = await try_get(
             api, f"{api.user_uri}/events", params={"type": "ws", "client_id": client_id}

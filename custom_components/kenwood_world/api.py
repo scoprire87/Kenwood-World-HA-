@@ -272,6 +272,11 @@ class KenwoodWorldApi:
             raise KenwoodWorldError(f"No events_url in ws channel: {_redact(body)}")
         return url
 
+    async def get_catalogue_appliance(self, catalogue_id: str) -> dict[str, Any]:
+        """GET api/v1/appliances/{id}: model definition (settings and values)."""
+        body = await self.request("GET", f"api/v1/appliances/{catalogue_id}")
+        return body if isinstance(body, dict) else {}
+
     def auth_header(self) -> dict[str, str]:
         """Authorization header with the current access token."""
         return {"Authorization": f"{self._token_type} {self._access_token}"}
@@ -336,3 +341,28 @@ def _redact(data: Any) -> Any:
     if isinstance(data, list):
         return [_redact(v) for v in data]
     return data
+
+
+def setting_value_names(definition: Any) -> dict[str, str]:
+    """Map raw setting values to labels from an appliance definition.
+
+    A ``Setting`` holds ``values: [{"name": ..., "value": ...}]``; they are
+    collected wherever they appear.
+    """
+    names: dict[str, str] = {}
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            values = node.get("values")
+            if isinstance(values, list):
+                for item in values:
+                    if isinstance(item, dict) and item.get("value") is not None and item.get("name"):
+                        names.setdefault(str(item["value"]), str(item["name"]))
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(definition)
+    return names

@@ -106,6 +106,9 @@
       },
       "last_event": {
         "name": "Ultimo evento"
+      },
+      "setting": {
+        "name": "Impostazione"
       }
     },
     "binary_sensor": {

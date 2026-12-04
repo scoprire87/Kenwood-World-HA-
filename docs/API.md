@@ -143,7 +143,7 @@ semplice: ogni messaggio testo è un evento.
 - Tempi in secondi. Senza timer impostato `RemainingTime` **conta in avanti**
   (tempo trascorso, +1 al secondo); l'integrazione lo riconosce e lo mostra
   come tempo trascorso.
-- `Setting` (es. 483): significato ancora da capire.
+- `Setting` (es. 483 con 60 °C e velocità 2 sul kCook): valore grezzo. Le etichette dovrebbero stare nella definizione del modello, `GET api/v1/appliances/{id}` → `settings[].values[{name, value}]` (da verificare).
 
 ## Comandi
 
