@@ -73,12 +73,33 @@ async def main() -> None:
         api = api_mod.KenwoodWorldApi(session, args.base_url)
         token = await api.login(args.email, password)
         show("token response", token)
-        show("user", await api.get_user())
-        show("appliances", await api.get_user_appliances())
+
+        for path in ("api/v1/users/me", "api/v1/users/me/", f"{_safe_uri(api)}"):
+            await try_get(api, path)
+
+        try:
+            show("user (used)", await api.get_user())
+        except Exception as err:  # noqa: BLE001
+            print(f"\n!!! get_user failed: {err}")
+            return
+
+        appliances_body = await try_get(api, f"{api.user_uri}/appliances")
+        if appliances_body is None:
+            await try_get(api, "api/v1/users/me/appliances")
+        for appliance in api_mod_results(appliances_body):
+            await try_get(api, f"{api.user_uri}/appliances/{appliance.get('id')}")
 
         client_id = str(uuid.uuid4())
-        channel = await api.get_events_channel(client_id)
-        show("events channel", channel.raw)
+        channel = None
+        for channel_type in const.EVENTS_CHANNEL_TYPES:
+            body = await try_get(
+                api, f"{api.user_uri}/events", params={"type": channel_type, "client_id": client_id}
+            )
+            if isinstance(body, dict) and body.get("connection") and channel is None:
+                channel = api_mod.MqttChannel.from_json(body)
+        if channel is None:
+            print("\n!!! No MQTT events channel found, stopping here.")
+            return
 
         loop = asyncio.get_running_loop()
 
@@ -97,6 +118,30 @@ async def main() -> None:
             await asyncio.sleep(args.listen)
         finally:
             await listener.async_stop()
+
+
+def _safe_uri(api) -> str:  # noqa: ANN001
+    user = api.user or {}
+    return user.get("uri") or f"api/v1/users/{user.get('id')}"
+
+
+def api_mod_results(body) -> list:  # noqa: ANN001
+    if isinstance(body, dict):
+        return [r for r in body.get("results") or [] if isinstance(r, dict)]
+    if isinstance(body, list):
+        return [r for r in body if isinstance(r, dict)]
+    return []
+
+
+async def try_get(api, path: str, **kwargs):  # noqa: ANN001, ANN201
+    """GET a path and print the result or the error, never raising."""
+    try:
+        body = await api.request("GET", path, **kwargs)
+    except Exception as err:  # noqa: BLE001
+        print(f"\n--- GET {path} {kwargs.get('params') or ''} -> ERROR {err}")
+        return None
+    show(f"GET {path} {kwargs.get('params') or ''}", body)
+    return body
 
 
 async def probe_me(session: aiohttp.ClientSession, email: str, password: str, listen: int) -> None:

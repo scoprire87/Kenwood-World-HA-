@@ -45,7 +45,7 @@ async def _login(
         return str(user_id), api.refresh_token
     world = KenwoodWorldApi(session, data.get(CONF_BASE_URL) or DEFAULT_BASE_URL)
     await world.login(data[CONF_EMAIL], data[CONF_PASSWORD])
-    user = world.user if world.user and world.user.get("id") else await world.get_user()
+    user = world.user if isinstance(world.user, dict) and world.user.get("id") else await world.get_user()
     return str(user["id"]), world.refresh_token
 
 

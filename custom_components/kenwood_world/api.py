@@ -137,8 +137,13 @@ class KenwoodWorldApi:
         self._expires_at = time.time() + float(body.get("expires_in") or 3600) - 60
         if body.get("refresh_token"):
             self.refresh_token = body["refresh_token"]
-        if isinstance(body.get("user"), dict):
-            self.user = body["user"]
+        user = body.get("user")
+        if isinstance(user, dict):
+            self.user = user
+        elif isinstance(user, (str, int)):  # just a URI or an id
+            user_id = str(user).rstrip("/").rsplit("/", 1)[-1]
+            uri = str(user) if "/" in str(user) else None
+            self.user = {"id": user_id, "uri": uri}
         return body
 
     async def _ensure_token(self) -> None:
@@ -174,9 +179,34 @@ class KenwoodWorldApi:
             raise KenwoodWorldError(f"Connection error: {err}") from err
 
     async def get_user(self) -> dict[str, Any]:
-        """Current user (id, uri, email...)."""
-        self.user = await self.request("GET", USER_ME_PATH)
-        return self.user
+        """Current user (id, uri, email...).
+
+        The token response already carries the user; the "me" endpoint is only
+        used when it does not. ``api/v1/users/me/`` answers 404 on the live
+        server, so several spellings are tried.
+        """
+        token_user = self.user if isinstance(self.user, dict) else None
+        candidates: list[str] = []
+        if token_user and token_user.get("id"):
+            candidates.append(token_user.get("uri") or f"api/v1/users/{token_user['id']}")
+        candidates += ["api/v1/users/me", USER_ME_PATH]
+
+        last_err: KenwoodWorldError | None = None
+        for path in candidates:
+            try:
+                body = await self.request("GET", path)
+            except KenwoodWorldAuthError:
+                raise
+            except KenwoodWorldError as err:
+                _LOGGER.debug("User lookup via %s failed: %s", path, err)
+                last_err = err
+                continue
+            if isinstance(body, dict) and body.get("id"):
+                self.user = body
+                return body
+        if token_user and token_user.get("id"):
+            return token_user
+        raise last_err or KenwoodWorldError("Cannot load the user profile")
 
     @property
     def user_uri(self) -> str:
