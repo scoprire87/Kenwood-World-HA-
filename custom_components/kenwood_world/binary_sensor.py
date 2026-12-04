@@ -37,6 +37,12 @@ BINARY_SENSORS: tuple[KenwoodBinaryDescription, ...] = (
         else state.status in ("running", "operating", "busy"),
     ),
     KenwoodBinaryDescription(
+        key="problem",
+        translation_key="problem",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        value_fn=lambda state: state.problem,
+    ),
+    KenwoodBinaryDescription(
         key=ev.HEATING,
         translation_key="heating",
         device_class=BinarySensorDeviceClass.HEAT,

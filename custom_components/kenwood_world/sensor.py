@@ -118,6 +118,11 @@ SENSORS: tuple[KenwoodSensorDescription, ...] = (
         value_fn=lambda state: state.text(ev.ACTION_REQUIRED_MESSAGE),
     ),
     KenwoodSensorDescription(
+        key=ev.ERROR_CODE,
+        translation_key="error_code",
+        value_fn=lambda state: state.text(ev.ERROR_CODE),
+    ),
+    KenwoodSensorDescription(
         key=ev.PROGRAM,
         translation_key="program",
         value_fn=lambda state: state.text(ev.PROGRAM),

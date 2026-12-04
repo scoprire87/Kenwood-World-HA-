@@ -122,6 +122,10 @@ Brightness, ChildLock, FilterLife, FilterStatus, AQStatus, AQ, PM25.
 Valori di `Status`: busy, error, local, off, on, paused, ready, running,
 programmed, action_required, keep_warm, delay_start, operating, unknown.
 
+Errori: `ActionRequiredMessage` (e `ApplianceExecutionError`) hanno valore
+`{"message": "testo già tradotto dal server", "code": ...}` (`ActionRequiredMessageValue`);
+lo stato passa a `action_required` o `error`. Formato del codice non ancora visto dal vivo.
+
 Temperatura: `{"value": 80, "unit": "c"}`. Peso: `{"value": ..., "timestamp": ...}`.
 
 ### Canale WebSocket (verificato 2026-12-04)

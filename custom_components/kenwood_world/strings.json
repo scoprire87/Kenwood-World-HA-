@@ -109,6 +109,9 @@
       },
       "setting": {
         "name": "Setting"
+      },
+      "error_code": {
+        "name": "Error code"
       }
     },
     "binary_sensor": {
@@ -120,6 +123,9 @@
       },
       "remote_control_enabled": {
         "name": "Remote control enabled"
+      },
+      "problem": {
+        "name": "Problem"
       }
     }
   }

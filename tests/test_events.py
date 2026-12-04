@@ -187,3 +187,28 @@ def test_kcook_heating_from_setpoint():
     assert ev.heating_from_setpoint("168", 29) is False
     assert ev.heating_from_setpoint("168", 30) is True
     assert ev.heating_from_setpoint("209", 29) is None
+
+
+def test_action_required_message_with_code():
+    state = ev.ApplianceState()
+    [event] = ev.parse_payload(_ws("ActionRequiredMessage", '{"message":"Chiudere il coperchio","code":"E12"}'))
+    state.apply(event)
+    assert state.text(ev.ACTION_REQUIRED_MESSAGE) == "Chiudere il coperchio"
+    assert state.text(ev.ERROR_CODE) == "E12"
+    assert state.problem is True
+    [event] = ev.parse_payload(_ws("Status", '"ready"'))
+    state.apply(event)
+    assert ev.ACTION_REQUIRED_MESSAGE not in state.values
+    assert ev.ERROR_CODE not in state.values
+    assert state.problem is False
+
+
+def test_error_status_with_description():
+    state = ev.ApplianceState()
+    [event] = ev.parse_payload(
+        b'{"appliance_id":"a","event":{"type":"Status","value":"error","description":"Motore surriscaldato"}}'
+    )
+    state.apply(event)
+    assert state.status == "error"
+    assert state.text(ev.ACTION_REQUIRED_MESSAGE) == "Motore surriscaldato"
+    assert state.problem is True
