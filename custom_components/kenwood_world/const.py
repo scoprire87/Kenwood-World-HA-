@@ -40,3 +40,15 @@ MANUFACTURER = "Kenwood"
 
 # Dispatcher signal sent when an appliance state changes.
 SIGNAL_APPLIANCE_UPDATE = f"{DOMAIN}_appliance_update_{{}}"
+
+# --------------------------------------------------------------------------
+# Kenwood Me (com.kenwood.kos) – Adaptics KitchenOS / "Fresco" platform
+PLATFORM_WORLD = "world"
+PLATFORM_ME = "me"
+CONF_PLATFORM = "platform"
+
+KOS_REGION = "us-east-2"
+KOS_CLIENT_ID = "44e3ff4fchrleuposu7ka0tjoh"
+KOS_COGNITO_URL = f"https://cognito-idp.{KOS_REGION}.amazonaws.com/"
+KOS_API_URL = "https://api.fresco-kitchenos.com/"
+KOS_WEBSOCKET_URL = "wss://notifications.fresco-kitchenos.com/"

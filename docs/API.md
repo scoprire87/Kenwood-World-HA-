@@ -124,3 +124,86 @@ tramite l'access point della macchina, `https://192.168.4.1/{networks,join,mac}`
 più messaggi personalizzati `GetPop` / `SetDeviceConfig` / `Shutdown`.
 Il dispositivo non espone un'API locale documentata dopo l'abbinamento: lo stato
 arriva solo dal cloud.
+
+---
+
+# Kenwood Me (app `com.kenwood.kos`)
+
+Fonte: APK **k3.83.2.35239** (XAPK da APKPure). Kenwood Me è la nuova app
+Kenwood, costruita sulla piattaforma **KitchenOS** di Adaptics (nome in codice
+"Fresco"), con account AWS Cognito.
+
+## Modelli
+
+Kenwood Me **non ha un elenco fisso nell'APK**: scarica il catalogo da
+`https://configs.fresco-kitchenos.com/v1/{locale}/kenwood/appliance_categories.json`.
+Il catalogo `it-IT` (consultato il 2026-12-04) contiene: Halo, Cooking Chef
+Sally's Edition, Kenwood Go, Chef, Chef XL, Baker, Baker XL, kMix, Titanium
+Chef Baker (KVC85/KVL85), Chef XL Pro, MultiTasker, MultiPro Go, MultiPro Go
+Blend, MyPizzeria.
+
+**Cooking Chef XL e kCook Multi Smart non ci sono**: restano sulla vecchia
+piattaforma Kenwood World. L'APK di Kenwood Me contiene però codice di
+migrazione degli account (`migration/LegacyUser`) e i protobuf `*_legacy`,
+quindi in futuro potrebbero essere portati sulla nuova app.
+
+## Autenticazione (Cognito)
+
+```
+POST https://cognito-idp.us-east-2.amazonaws.com/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSCognitoIdentityProviderService.InitiateAuth
+
+{"ClientId": "44e3ff4fchrleuposu7ka0tjoh",
+ "AuthFlow": "USER_PASSWORD_AUTH",
+ "AuthParameters": {"USERNAME": "<email>", "PASSWORD": "<pwd>"}}
+```
+
+Risposta: `AuthenticationResult {AccessToken, IdToken, RefreshToken, ExpiresIn, TokenType}`.
+Refresh: `AuthFlow=REFRESH_TOKEN_AUTH`, `AuthParameters.REFRESH_TOKEN`.
+Esiste anche un flusso OAuth (hosted UI, `fresco://callback`, PKCE) per il login
+social, che non è supportato.
+
+**Da verificare:** se le API REST vogliono come Bearer l'`IdToken`
+(l'integrazione usa questo, perché lo usa il WebSocket) o l'`AccessToken`.
+
+## Host (ambiente production, regione us-east-2)
+
+| Servizio | URL |
+|---|---|
+| API | `https://api.fresco-kitchenos.com/` |
+| Utente/OAuth | `https://user.fresco-kitchenos.com/` |
+| Media | `https://media.fresco-kitchenos.com/` |
+| Notifiche | `wss://notifications.fresco-kitchenos.com/?idToken=<IdToken>` |
+| Config | `https://configs.fresco-kitchenos.com/v1/...` |
+
+## REST
+
+| Metodo | Percorso | Note |
+|---|---|---|
+| GET | `user/` | `UserProfileDTO`: `user_id`, `email`, `devices[] {device_id, appliance {id, name, appliance_sku_id}}`, `non_connected_devices[]` |
+| GET | `appliances/{id}` | profilo, `Accept: application/x.default+json;version=2` |
+| POST | `cooking/execute` | `{command, device_id, appliance_module_idx, capability, composite_capabilities, ingredient_preset}` |
+| POST | `user/unpair-device` | `{device_id}` |
+
+Comandi (`KosCommand`): `kitchenos:Command:Start`, `StartStagedProgram`,
+`Continue`, `Cancel`, `Update`, `Pause`, `Resume`, `Program`.
+
+## WebSocket
+
+Messaggi JSON con discriminatore (chiave non visibile, si presume `type`):
+
+- `device_state_event`: `device_id`, `appliance_module_idx`,
+  `state` (`kitchenos:DeviceState:Ready|Blocked|Paused|Updating|Offline|Programmed|Running|Restoring`),
+  `execution` (`origin`: `manual`, `my-kitchen`, `guided-cooking`, `ingredient-preset`),
+  `context {code, message, severity: info|warn|error|critical}`,
+  `capability {reference_capability_id, settings[{reference_setting_id, value}], state {id, text, name, progress}}`.
+  - `capability.state.id`: `kitchenos:CapabilityState:Waiting|Ready|Heating|Cooking|Venting|KeepWarm`
+  - `progress.type`: `percentage {value}`, `timed {timer: elapsed|remaining, duration, started_at, offset, time_elapsed|time_remaining}`,
+    `track {reference_unit_id, current, target}`, `continuous`
+  - `value.type`: `numeric {amount, reference_unit_id}` (oppure `{metric, us_customary}`), `nominal {reference_value_id}`, `boolean {value}`
+- `cooking_session_event`: `id`
+- `ephemeral_event`: `title`, `text`, `media_type`, `url`
+
+**Da verificare:** gli id esatti di setting e unità (l'integrazione li
+riconosce cercando parole chiave come "temperature", "speed", "time" e "gram").

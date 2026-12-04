@@ -232,11 +232,22 @@ async def _json(resp: aiohttp.ClientResponse) -> Any:
         return None
 
 
+_SECRET_KEYS = {
+    "password",
+    "access_token",
+    "refresh_token",
+    "id_token",
+    "accesstoken",
+    "refreshtoken",
+    "idtoken",
+}
+
+
 def _redact(data: Any) -> Any:
     """Hide secrets in debug logs."""
     if isinstance(data, dict):
         return {
-            k: ("***" if k in ("password", "access_token", "refresh_token") else _redact(v))
+            k: ("***" if k.lower() in _SECRET_KEYS else _redact(v))
             for k, v in data.items()
         }
     if isinstance(data, list):

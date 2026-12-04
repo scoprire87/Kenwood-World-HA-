@@ -40,6 +40,8 @@ ACTION_REQUIRED_MESSAGE = "action_required_message"
 PROGRAM_FINISHED = "program_finished"
 PROGRAM_ABORTED = "program_aborted"
 PROGRAM_PAUSED = "program_paused"
+SPEED = "speed"
+CAPABILITY_STATE = "capability_state"
 
 # Values of the Status event (SocketEvent$SocketEventStatusValue).
 STATUS_VALUES = [
@@ -56,8 +58,16 @@ STATUS_VALUES = [
     "keep_warm",
     "delay_start",
     "operating",
+    # Kenwood Me (kitchenos:DeviceState:*)
+    "blocked",
+    "updating",
+    "offline",
+    "restoring",
     "unknown",
 ]
+
+# Status values after which timers/progress are meaningless.
+_IDLE_STATUS = ("ready", "off", "offline")
 
 # One-shot events that imply a status.
 _IMPLIED_STATUS = {
@@ -172,6 +182,9 @@ class ApplianceState:
     def apply(self, event: ParsedEvent) -> None:
         """Merge an event into the state."""
         self.values[event.type] = event.value
+        if event.type == STATUS and last_segment(event.value) in _IDLE_STATUS:
+            for key in (REMAINING_TIME, ELAPSED_TIME, PROGRESS, PROGRAM_PROGRESS):
+                self.values.pop(key, None)
         if event.type in _IMPLIED_STATUS:
             self.values[STATUS] = _IMPLIED_STATUS[event.type]
         self.last_event = {
@@ -210,3 +223,169 @@ class ApplianceState:
         if value is None:
             return None
         return str(value)
+
+
+# ---------------------------------------------------------------------------
+# Kenwood Me (KitchenOS) WebSocket messages
+#
+#   {"type": "device_state_event", "message_id": ..., "device_id": ...,
+#    "appliance_module_idx": 0, "state": "kitchenos:DeviceState:Running",
+#    "execution": {"origin": "manual"|"guided-cooking"|...},
+#    "context": {"code", "message", "severity"},
+#    "capability": {"reference_capability_id": ..., "settings": [...],
+#                   "state": {"id": "kitchenos:CapabilityState:Heating",
+#                             "text", "name", "progress": {...}}}}
+#
+# The discriminator key is not visible in the APK ("type" is assumed), so any
+# object carrying "device_id" is treated as a device state event.
+
+_ISO_DURATION_RE = re.compile(
+    r"^P(?:(?P<d>\d+(?:\.\d+)?)D)?(?:T(?:(?P<h>\d+(?:\.\d+)?)H)?"
+    r"(?:(?P<m>\d+(?:\.\d+)?)M)?(?:(?P<s>\d+(?:\.\d+)?)S)?)?$"
+)
+
+
+def last_segment(value: Any) -> str | None:
+    """'kitchenos:DeviceState:Running' -> 'running' (snake_case)."""
+    if value is None:
+        return None
+    if isinstance(value, dict):
+        value = value.get("id") or value.get("name")
+        if value is None:
+            return None
+    return normalize_type(str(value).rsplit(":", 1)[-1])
+
+
+def parse_duration(value: Any) -> float | None:
+    """Seconds from a number, a numeric string, ISO 8601 or HH:MM:SS."""
+    value = unwrap_value(value)
+    if isinstance(value, dict):
+        value = value.get("amount", value.get("seconds"))
+    number = to_number(value)
+    if number is not None:
+        return number
+    if not isinstance(value, str):
+        return None
+    text = value.strip().upper()
+    match = _ISO_DURATION_RE.match(text)
+    if match and text != "P":
+        parts = {k: float(v) for k, v in match.groupdict().items() if v}
+        return (
+            parts.get("d", 0) * 86400
+            + parts.get("h", 0) * 3600
+            + parts.get("m", 0) * 60
+            + parts.get("s", 0)
+        )
+    if ":" in text:
+        try:
+            nums = [float(x) for x in text.split(":")]
+        except ValueError:
+            return None
+        total = 0.0
+        for num in nums:
+            total = total * 60 + num
+        return total
+    return None
+
+
+def _amount(value: Any) -> Any:
+    """Numeric amount of a KitchenOS setting value."""
+    if isinstance(value, dict):
+        if "metric" in value and isinstance(value["metric"], dict):
+            return value["metric"].get("amount")
+        if "amount" in value:
+            return value["amount"]
+        if "reference_value_id" in value:
+            return last_segment(value["reference_value_id"])
+        if "value" in value:
+            return value["value"]
+    return value
+
+
+def _kind(ref: Any) -> str | None:
+    """Guess what a setting/unit reference is about."""
+    text = str(ref or "").lower()
+    if "temp" in text or "celsius" in text or "fahrenheit" in text or "degree" in text:
+        return "temperature"
+    if "speed" in text:
+        return "speed"
+    if "weight" in text or "gram" in text or "mass" in text:
+        return "weight"
+    if "time" in text or "duration" in text or "second" in text or "minute" in text:
+        return "time"
+    return None
+
+
+def parse_kos_message(message: Any) -> list[ParsedEvent]:
+    """Convert a Kenwood Me WebSocket message into events."""
+    if isinstance(message, (bytes, bytearray, str)):
+        try:
+            message = json.loads(message)
+        except ValueError:
+            return []
+    if isinstance(message, list):
+        return [e for m in message for e in parse_kos_message(m)]
+    if not isinstance(message, dict):
+        return []
+    if "device_id" not in message:
+        return []
+    device_id = str(message["device_id"])
+    out: list[ParsedEvent] = []
+
+    def add(kind: str, value: Any) -> None:
+        if value is not None:
+            out.append(ParsedEvent(device_id, kind, value, raw=message))
+
+    add(STATUS, last_segment(message.get("state")))
+
+    context = message.get("context")
+    if isinstance(context, dict) and context.get("message"):
+        add(ACTION_REQUIRED_MESSAGE, context.get("message"))
+
+    capability = message.get("capability")
+    if isinstance(capability, dict):
+        cap_id = capability.get("reference_capability_id")
+        cap_state = capability.get("state") or {}
+        if isinstance(cap_state, dict):
+            add(PROGRAM, cap_state.get("name") or cap_state.get("text") or last_segment(cap_id))
+            state_id = last_segment(cap_state.get("id"))
+            add(CAPABILITY_STATE, state_id)
+            if state_id:
+                add(HEATING, state_id == "heating")
+            progress = cap_state.get("progress")
+            if isinstance(progress, dict):
+                _parse_progress(progress, add)
+        elif cap_id:
+            add(PROGRAM, last_segment(cap_id))
+
+        for setting in capability.get("settings") or []:
+            if not isinstance(setting, dict):
+                continue
+            value = setting.get("value")
+            ref = setting.get("reference_setting_id")
+            unit = value.get("reference_unit_id") if isinstance(value, dict) else None
+            kind = _kind(ref) or _kind(unit)
+            if kind == "temperature":
+                add(TEMPERATURE_SETPOINT, to_number(_amount(value)))
+            elif kind == "speed":
+                add(SPEED, _amount(value))
+            elif kind == "time":
+                add(DURATION, parse_duration(_amount(value)))
+    return out
+
+
+def _parse_progress(progress: dict[str, Any], add) -> None:  # noqa: ANN001
+    ptype = str(progress.get("type", "")).lower()
+    if ptype == "percentage" or (not ptype and "value" in progress):
+        add(PROGRESS, to_number(progress.get("value")))
+    if ptype == "timed" or "timer" in progress:
+        add(DURATION, parse_duration(progress.get("duration")))
+        add(REMAINING_TIME, parse_duration(progress.get("time_remaining")))
+        add(ELAPSED_TIME, parse_duration(progress.get("time_elapsed")))
+    if ptype == "track" or "current" in progress:
+        kind = _kind(progress.get("reference_unit_id"))
+        if kind == "temperature":
+            add(TEMPERATURE, to_number(_amount(progress.get("current"))))
+            add(TEMPERATURE_SETPOINT, to_number(_amount(progress.get("target"))))
+        elif kind == "weight":
+            add(WEIGHT, to_number(_amount(progress.get("current"))))

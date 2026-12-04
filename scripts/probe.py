@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Probe the Kenwood World cloud with your own account, outside Home Assistant.
+"""Probe the Kenwood World / Kenwood Me cloud with your own account.
 
 It logs in, lists your appliances, fetches the realtime channel and prints the
 MQTT messages it receives. Secrets are masked in the output, so you can paste
@@ -8,6 +8,7 @@ it in an issue to help map the event format.
     pip install aiohttp paho-mqtt
     python3 scripts/probe.py you@example.com            # asks for the password
     python3 scripts/probe.py you@example.com --listen 600
+    python3 scripts/probe.py you@example.com --app me    # Kenwood Me account
 
 Use the appliance (start a program, change the temperature) while it listens.
 """
@@ -48,6 +49,7 @@ const = _load("const")
 api_mod = _load("api")
 events = _load("events")
 mqtt_mod = _load("mqtt_client")
+kos_api = _load("kos_api")
 
 
 def show(title: str, data) -> None:
@@ -58,12 +60,16 @@ def show(title: str, data) -> None:
 async def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("email")
+    parser.add_argument("--app", choices=("world", "me"), default="world")
     parser.add_argument("--base-url", default=const.DEFAULT_BASE_URL)
     parser.add_argument("--listen", type=int, default=300, help="seconds to listen to MQTT")
     args = parser.parse_args()
-    password = getpass.getpass("Kenwood World password: ")
+    password = getpass.getpass(f"Kenwood {args.app.title()} password: ")
 
     async with aiohttp.ClientSession() as session:
+        if args.app == "me":
+            await probe_me(session, args.email, password, args.listen)
+            return
         api = api_mod.KenwoodWorldApi(session, args.base_url)
         token = await api.login(args.email, password)
         show("token response", token)
@@ -91,6 +97,27 @@ async def main() -> None:
             await asyncio.sleep(args.listen)
         finally:
             await listener.async_stop()
+
+
+async def probe_me(session: aiohttp.ClientSession, email: str, password: str, listen: int) -> None:
+    api = kos_api.KenwoodMeApi(session)
+    await api.login(email, password)
+    print("\n=== Cognito login OK")
+    show("user profile", await api.get_user())
+    print(f"\nConnecting WebSocket, listening for {listen}s... use the appliance now.")
+    async with session.ws_connect(api.websocket_url(), heartbeat=60) as ws:
+        print("--- WebSocket connected")
+        try:
+            async with asyncio.timeout(listen):
+                async for msg in ws:
+                    if msg.type == aiohttp.WSMsgType.TEXT:
+                        print(f"\n<<< {msg.data}")
+                        for event in events.parse_kos_message(msg.data):
+                            print(f"    parsed: device={event.appliance_id} type={event.type} value={event.value!r}")
+                    else:
+                        print(f"--- {msg.type}")
+        except TimeoutError:
+            pass
 
 
 if __name__ == "__main__":

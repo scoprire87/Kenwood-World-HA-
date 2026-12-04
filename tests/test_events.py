@@ -62,3 +62,45 @@ def test_converters():
     assert ev.to_number("12.5") == 12.5
     assert ev.to_number(True) is None
     assert ev.parse_payload(b"not json") == []
+
+
+def test_kos_message():
+    msg = {
+        "type": "device_state_event",
+        "device_id": "d1",
+        "state": "kitchenos:DeviceState:Paused",
+        "context": {"code": "lid", "message": "Chiudi il coperchio", "severity": "warn"},
+        "capability": {
+            "state": {
+                "id": "kitchenos:CapabilityState:Cooking",
+                "progress": {
+                    "type": "track",
+                    "reference_unit_id": "kitchenos:Unit:Celsius",
+                    "current": 63,
+                    "target": {"amount": 90},
+                },
+            }
+        },
+    }
+    events = {e.type: e.value for e in ev.parse_kos_message(msg)}
+    assert events["status"] == "paused"
+    assert events["temperature"] == 63
+    assert events["temperature_setpoint"] == 90
+    assert events["heating"] is False
+    assert events["action_required_message"] == "Chiudi il coperchio"
+    assert ev.parse_kos_message({"type": "ephemeral_event", "title": "x"}) == []
+
+
+def test_parse_duration():
+    assert ev.parse_duration("PT1H2M3S") == 3723
+    assert ev.parse_duration("00:05:00") == 300
+    assert ev.parse_duration(90) == 90
+    assert ev.parse_duration({"amount": 30}) == 30
+    assert ev.parse_duration("soon") is None
+
+
+def test_idle_status_clears_timers():
+    state = ev.ApplianceState()
+    state.apply(ev.ParsedEvent("1", "remaining_time", 60))
+    state.apply(ev.ParsedEvent("1", "status", "kitchenos:DeviceState:Ready"))
+    assert state.number("remaining_time") is None

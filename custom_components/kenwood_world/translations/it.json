@@ -2,6 +2,14 @@
   "config": {
     "step": {
       "user": {
+        "title": "Quale app usi?",
+        "description": "Kenwood World: Cooking Chef XL, kCook Multi Smart, CookEasy+.\nKenwood Me: elettrodomestici di nuova generazione.",
+        "menu_options": {
+          "world": "Kenwood World",
+          "me": "Kenwood Me"
+        }
+      },
+      "world": {
         "title": "Account Kenwood World",
         "description": "Accedi con lo stesso account che usi nell'app Kenwood World.",
         "data": {
@@ -13,9 +21,17 @@
           "base_url": "Lascia il valore predefinito, a meno che il tuo paese non usi un server diverso."
         }
       },
+      "me": {
+        "title": "Account Kenwood Me",
+        "description": "Accedi con lo stesso account che usi nell'app Kenwood Me.",
+        "data": {
+          "email": "Email",
+          "password": "Password"
+        }
+      },
       "reauth_confirm": {
         "title": "Nuova autenticazione",
-        "description": "Inserisci di nuovo la password per {email}.",
+        "description": "Inserisci di nuovo la password {app} per {email}.",
         "data": {
           "password": "Password"
         }
@@ -23,7 +39,7 @@
     },
     "error": {
       "invalid_auth": "Email o password non validi.",
-      "cannot_connect": "Impossibile connettersi ai server Kenwood World."
+      "cannot_connect": "Impossibile connettersi ai server Kenwood."
     },
     "abort": {
       "already_configured": "Questo account è già configurato.",
@@ -48,6 +64,10 @@
           "keep_warm": "Mantenimento in caldo",
           "delay_start": "Avvio ritardato",
           "operating": "In funzione",
+          "blocked": "Bloccato",
+          "updating": "Aggiornamento",
+          "offline": "Non in linea",
+          "restoring": "Ripristino",
           "unknown": "Sconosciuto"
         }
       },
@@ -71,6 +91,15 @@
       },
       "weight": {
         "name": "Peso"
+      },
+      "speed": {
+        "name": "Velocità"
+      },
+      "capability_state": {
+        "name": "Fase"
+      },
+      "message": {
+        "name": "Messaggio"
       },
       "program": {
         "name": "Programma"

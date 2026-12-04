@@ -1,23 +1,28 @@
-# Kenwood World per Home Assistant
+# Kenwood World & Kenwood Me per Home Assistant
 
 Integrazione personalizzata (non ufficiale) che porta in Home Assistant lo stato
-dei robot da cucina Kenwood connessi, usando lo stesso cloud dell'app
-**Kenwood World**.
+dei robot da cucina Kenwood connessi. Supporta entrambe le app Kenwood:
+
+- **Kenwood World**, la piattaforma storica (cloud Drop Kitchen, eventi MQTT);
+- **Kenwood Me**, la nuova app (cloud KitchenOS, eventi WebSocket).
 
 > ⚠️ Progetto sperimentale, ottenuto analizzando l'app Android. Non è affiliato
 > né supportato da Kenwood o De'Longhi. Le API possono cambiare in qualsiasi momento.
 
 ## Elettrodomestici supportati
 
-Solo i modelli con Wi-Fi che l'app abbina:
+| App | Modelli connessi |
+|---|---|
+| Kenwood World | Cooking Chef XL, kCook Multi Smart, CookEasy+ |
+| Kenwood Me | modelli di nuova generazione abbinati nell'app (es. Cooking Chef "Halo") |
 
-- Cooking Chef XL
-- CookEasy+
-- kCook Multi Smart
+A dicembre 2026 Cooking Chef XL e kCook Multi Smart **non** sono nel catalogo di
+Kenwood Me: per questi usa l'account Kenwood World. Se hai elettrodomestici su
+entrambe le app, aggiungi l'integrazione due volte, una per app.
 
 ## Cosa fa
 
-Gli aggiornamenti arrivano in tempo reale (push via MQTT, nessun polling).
+Gli aggiornamenti arrivano in tempo reale (push via MQTT o WebSocket, nessun polling).
 
 | Entità | Tipo |
 |---|---|
@@ -26,7 +31,7 @@ Gli aggiornamenti arrivano in tempo reale (push via MQTT, nessun polling).
 | Tempo rimanente, trascorso, durata | sensore |
 | Avanzamento (%) | sensore |
 | Peso (bilancia remota) | sensore |
-| Programma | sensore |
+| Programma, fase, velocità, messaggi della macchina | sensore |
 | In funzione, riscaldamento, controllo remoto | sensore binario |
 | Ultimo evento (diagnostica, con il payload grezzo) | sensore |
 | Connessione al cloud | sensore binario |
@@ -46,7 +51,8 @@ di Home Assistant e riavvia.
 ## Configurazione
 
 *Impostazioni → Dispositivi e servizi → Aggiungi integrazione → Kenwood World*.
-Inserisci email e password dell'app. Le credenziali non vengono salvate: viene
+Scegli l'app (Kenwood World o Kenwood Me) e inserisci email e password.
+I login social (Google/Apple) di Kenwood Me non sono supportati. Le credenziali non vengono salvate: viene
 conservato solo il refresh token.
 
 ## Prima prova: aiutaci a confermare il formato
@@ -57,7 +63,8 @@ arriva, con i segreti mascherati:
 
 ```bash
 pip install aiohttp paho-mqtt
-python3 scripts/probe.py tua@email.it --listen 600
+python3 scripts/probe.py tua@email.it --listen 600            # Kenwood World
+python3 scripts/probe.py tua@email.it --app me --listen 600   # Kenwood Me
 ```
 
 Mentre ascolta, usa il robot (avvia un programma, cambia la temperatura) e
