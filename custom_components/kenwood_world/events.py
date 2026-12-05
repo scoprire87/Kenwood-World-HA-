@@ -37,6 +37,10 @@ REMOTE_CONTROL_ENABLED = "remote_control_enabled"
 LOCAL_CONTROL_ENABLED = "local_control_enabled"
 SETTING = "setting"
 ACTION_REQUIRED_MESSAGE = "action_required_message"
+APPLIANCE_EXECUTION_ERROR = "appliance_execution_error"
+ERROR_CODE = "error_code"
+# Statuses in which the appliance needs attention.
+PROBLEM_STATUS = ("error", "action_required")
 PROGRAM_FINISHED = "program_finished"
 PROGRAM_ABORTED = "program_aborted"
 PROGRAM_PAUSED = "program_paused"
@@ -191,6 +195,21 @@ class ApplianceState:
             self._last_remaining = to_number(event.value)
             self._record(event)
             return
+        if event.type in (ACTION_REQUIRED_MESSAGE, APPLIANCE_EXECUTION_ERROR):
+            # Value is {"message": "...", "code": ...} (ActionRequiredMessageValue).
+            self._set_problem(event.value, event.description)
+            self._record(event)
+            return
+        if event.type == STATUS:
+            raw_status = last_segment(unwrap_value(event.value))
+            status = normalize_type(raw_status) if raw_status else None
+            if status in PROBLEM_STATUS:
+                if event.description and not self.values.get(ACTION_REQUIRED_MESSAGE):
+                    self.values[ACTION_REQUIRED_MESSAGE] = str(event.description)
+            elif status:
+                # Back to a normal state: the previous message is over.
+                self.values.pop(ACTION_REQUIRED_MESSAGE, None)
+                self.values.pop(ERROR_CODE, None)
         if event.type == REMAINING_TIME:
             self._last_remaining = to_number(event.value)
             # Only one of the two timers is meaningful at a time.
@@ -204,6 +223,35 @@ class ApplianceState:
         if event.type in _IMPLIED_STATUS:
             self.values[STATUS] = _IMPLIED_STATUS[event.type]
         self._record(event)
+
+    def _set_problem(self, value: Any, description: Any = None) -> None:
+        message = code = None
+        if isinstance(value, dict):
+            message = value.get("message") or value.get("title") or value.get("text")
+            code = value.get("code")
+        elif value not in (None, ""):
+            message = value
+        message = message or description
+        if message in (None, "") and code in (None, ""):
+            self.values.pop(ACTION_REQUIRED_MESSAGE, None)
+            self.values.pop(ERROR_CODE, None)
+            return
+        if message not in (None, ""):
+            self.values[ACTION_REQUIRED_MESSAGE] = str(message)
+        if code not in (None, ""):
+            self.values[ERROR_CODE] = code
+        else:
+            self.values.pop(ERROR_CODE, None)
+
+    @property
+    def problem(self) -> bool | None:
+        """True when the appliance reports an error or needs attention."""
+        if self.values.get(ACTION_REQUIRED_MESSAGE) or self.values.get(ERROR_CODE) is not None:
+            return True
+        status = self.status
+        if status is None:
+            return None
+        return status in PROBLEM_STATUS
 
     def _record(self, event: ParsedEvent) -> None:
         self.last_event = {

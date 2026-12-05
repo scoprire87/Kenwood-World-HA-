@@ -34,7 +34,8 @@ velocità e tempo trascorso (senza timer il kCook conta in avanti).
 | Avanzamento (%) | sensore |
 | Peso (bilancia remota) | sensore |
 | Programma, fase, velocità, messaggi della macchina | sensore |
-| In funzione, riscaldamento, controllo remoto | sensore binario |
+| Codice errore (con il messaggio della macchina) | sensore |
+| In funzione, riscaldamento, controllo remoto, problema | sensore binario |
 | Ultimo evento (diagnostica, con il payload grezzo) | sensore |
 | Connessione al cloud | sensore binario |
 
