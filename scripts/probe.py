@@ -63,6 +63,11 @@ async def main() -> None:
     parser.add_argument("--app", choices=("world", "me"), default="world")
     parser.add_argument("--base-url", default=const.DEFAULT_BASE_URL)
     parser.add_argument("--listen", type=int, default=300, help="seconds to listen to MQTT")
+    parser.add_argument(
+        "--explore",
+        action="store_true",
+        help="only read (GET) the endpoints that may describe presets and commands, then stop",
+    )
     args = parser.parse_args()
     password = getpass.getpass(f"Kenwood {args.app.title()} password: ")
 
@@ -88,6 +93,9 @@ async def main() -> None:
             await try_get(api, "api/v1/users/me/appliances")
 
         results = (appliances_body or {}).get("results") if isinstance(appliances_body, dict) else None
+        if args.explore:
+            await explore(api, results or [])
+            return
         for item in results or []:
             catalogue = item.get("appliance") if isinstance(item, dict) else None
             if isinstance(catalogue, dict) and catalogue.get("id") is not None:
@@ -185,6 +193,41 @@ def api_mod_results(body) -> list:  # noqa: ANN001
     if isinstance(body, list):
         return [r for r in body if isinstance(r, dict)]
     return []
+
+
+async def explore(api, appliances) -> None:  # noqa: ANN001
+    """Read-only look for presets and command links. Sends no command."""
+    user = api.user_uri
+    for item in appliances:
+        if not isinstance(item, dict):
+            continue
+        catalogue = item.get("appliance") or {}
+        cat_id = catalogue.get("id") if isinstance(catalogue, dict) else None
+        if isinstance(catalogue, dict) and catalogue.get("type") == "local":
+            continue
+        print(f"\n##### {catalogue.get('name') if isinstance(catalogue, dict) else cat_id}")
+        paths = [
+            item.get("uri") or f"{user}/appliances/{item.get('id')}",
+            f"{user}/appliances/{item.get('id')}/presets",
+            f"{user}/appliances/{item.get('id')}/programs",
+            f"api/v1/appliances/{cat_id}/presets",
+            f"api/v1/appliances/{cat_id}/programs",
+            f"api/v1/appliances/{cat_id}/profile",
+            f"api/v1/appliances/{cat_id}/capabilities",
+        ]
+        for path in paths:
+            await try_get(api, path)
+        for params in (
+            {"expand": "profile,capabilities"},
+            {"fields": "profile,capabilities,presets"},
+        ):
+            await try_get(api, f"api/v1/appliances/{cat_id}", params=params)
+        for path, params in (
+            ("api/v1/presets", {"appliance": cat_id}),
+            ("api/v1/programs", {"appliance": cat_id}),
+        ):
+            await try_get(api, path, params=params)
+    print("\n=== explore done (nothing was sent to the appliances)")
 
 
 async def try_get(api, path: str, **kwargs):  # noqa: ANN001, ANN201
