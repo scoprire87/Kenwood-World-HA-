@@ -11,6 +11,7 @@ Two backends share the same entity model:
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 import logging
@@ -22,7 +23,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
 
 from .api import (
     KenwoodWorldApi,
@@ -59,6 +60,8 @@ from .mqtt_client import EventsListener
 _LOGGER = logging.getLogger(__name__)
 
 RECONNECT_DELAY = 60
+# How often the event subscription of each appliance is renewed.
+SUBSCRIBE_INTERVAL = timedelta(minutes=5)
 # paho return codes meaning "bad credentials" / "not authorised"
 _AUTH_RC = (4, 5)
 
@@ -218,12 +221,44 @@ class WorldHub(BaseHub):
         )
         self._listener: EventsListener | None = None
         self._reconnect_unsub = None
+        self._subscribe_unsub = None
+
+    def _appliance_uri(self, appliance: Appliance) -> str:
+        return appliance.raw.get("uri") or f"{self.api.user_uri}/appliances/{appliance.id}"
+
+    async def _subscribe_all(self, *_: object, subscribe: bool = True) -> None:
+        """Ask the cloud to stream every appliance's events, as the app does."""
+        for appliance in list(self.appliances.values()):
+            try:
+                await self.api.subscribe_appliance(
+                    self._appliance_uri(appliance), subscribe=subscribe
+                )
+            except KenwoodWorldError as err:
+                _LOGGER.debug(
+                    "%s of %s failed: %s",
+                    "Subscription" if subscribe else "Unsubscription",
+                    appliance.name,
+                    err,
+                )
+
+    @callback
+    def _set_connected(self, connected: bool) -> None:
+        became_connected = connected and not self.connected
+        super()._set_connected(connected)
+        if became_connected:
+            # Subscribe once the channel is open so no event is missed.
+            self.entry.async_create_background_task(
+                self.hass, self._subscribe_all(), "kenwood_world_subscribe"
+            )
 
     async def async_setup(self) -> None:
         await self.api.refresh()
         self._persist_refresh_token(self.api.refresh_token)
         await self.api.get_user()
         await self._load_appliances()
+        self._subscribe_unsub = async_track_time_interval(
+            self.hass, self._subscribe_all, SUBSCRIBE_INTERVAL
+        )
         if any(a.socket_type == EVENTS_TYPE_WS for a in self.appliances.values()):
             # The app opens a plain WebSocket for appliances with socket_type "ws".
             self._ws_task = self.entry.async_create_background_task(
@@ -247,6 +282,14 @@ class WorldHub(BaseHub):
         return url, self.api.auth_header()
 
     async def async_unload(self) -> None:
+        if self._subscribe_unsub:
+            self._subscribe_unsub()
+            self._subscribe_unsub = None
+            try:
+                async with asyncio.timeout(10):
+                    await self._subscribe_all(subscribe=False)
+            except Exception as err:  # noqa: BLE001 - best effort while unloading
+                _LOGGER.debug("Unsubscribing appliances failed: %s", err)
         await super().async_unload()
         await self._stop_ws()
         if self._reconnect_unsub:

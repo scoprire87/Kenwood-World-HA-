@@ -64,6 +64,11 @@ async def main() -> None:
     parser.add_argument("--base-url", default=const.DEFAULT_BASE_URL)
     parser.add_argument("--listen", type=int, default=300, help="seconds to listen to MQTT")
     parser.add_argument(
+        "--subscribe",
+        action="store_true",
+        help="ask the cloud to stream every appliance's events, as the app does when opened",
+    )
+    parser.add_argument(
         "--explore",
         action="store_true",
         help="only read (GET) the endpoints that may describe presets and commands, then stop",
@@ -101,6 +106,18 @@ async def main() -> None:
             if isinstance(catalogue, dict) and catalogue.get("id") is not None:
                 definition = await try_get(api, f"api/v1/appliances/{catalogue['id']}")
                 print(f"    setting values: {api_mod.setting_value_names(definition)}")
+
+        if args.subscribe:
+            for item in results or []:
+                if not isinstance(item, dict) or (item.get("appliance") or {}).get("type") == "local":
+                    continue
+                uri = item.get("uri") or f"{api.user_uri}/appliances/{item.get('id')}"
+                name = (item.get("appliance") or {}).get("name")
+                try:
+                    await api.subscribe_appliance(uri)
+                    print(f"\n=== subscribe {name}: OK")
+                except Exception as err:  # noqa: BLE001
+                    print(f"\n!!! subscribe {name} failed: {err}")
 
         client_id = str(uuid.uuid4())
         ws_body = await try_get(

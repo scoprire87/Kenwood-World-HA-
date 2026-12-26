@@ -156,6 +156,12 @@ semplice: ogni messaggio testo è un evento.
   "Riscaldamento" spento.
 - Il kCook aggiorna il cloud quando lavora: le modifiche fatte a robot fermo
   arrivano alla partenza successiva.
+- Osservato il 2026-12-26: con il kCook in uso i dati non arrivavano finché
+  non si apriva l'app. L'app chiama `{user_appliance_uri}/subscribe` quando
+  apre la schermata di un elettrodomestico e `{user_appliance_uri}/unsubscribe`
+  quando la chiude (`ApplianceEventsSubscriptionUseCase`). L'integrazione fa
+  `POST .../subscribe` alla connessione e ogni 5 minuti (metodo e durata della
+  sottoscrizione da verificare; se il server risponde 405 riprova con PUT).
 
 ## Comandi
 
