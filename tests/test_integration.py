@@ -116,6 +116,8 @@ async def test_setup_and_push(hass: HomeAssistant) -> None:
     with patch(f"{api}.refresh", AsyncMock(return_value={})), patch(
         f"{api}.get_user", AsyncMock(return_value=USER)
     ), patch(f"{api}.get_user_appliances", AsyncMock(return_value=APPLIANCES)), patch(
+        f"{api}.subscribe_appliance", AsyncMock()
+    ) as subscribe, patch(
         f"{api}.get_events_channel", AsyncMock(return_value=CHANNEL)
     ), patch("custom_components.kenwood_world.hub.EventsListener", FakeListener):
         # get_user is mocked, so set the user the real method would store
@@ -123,6 +125,7 @@ async def test_setup_and_push(hass: HomeAssistant) -> None:
             assert await hass.config_entries.async_setup(entry.entry_id)
             await hass.async_block_till_done()
 
+    subscribe.assert_awaited_with("/api/v1/users/27059/appliances/7", subscribe=True)
     state = hass.states.get("sensor.il_mio_chef_temperature")
     assert state is not None, sorted(hass.states.async_entity_ids())
     assert state.state == "unknown"
@@ -144,7 +147,11 @@ async def test_setup_and_push(hass: HomeAssistant) -> None:
     assert hass.states.get("binary_sensor.il_mio_chef_running").state == "on"
     assert float(hass.states.get("sensor.il_mio_chef_remaining_time").state) == 10
 
-    assert await hass.config_entries.async_unload(entry.entry_id)
+    with patch(f"{api}.subscribe_appliance", AsyncMock()) as unsubscribe, patch(
+        f"{api}.user_uri", "/api/v1/users/27059"
+    ):
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    unsubscribe.assert_awaited_with("/api/v1/users/27059/appliances/7", subscribe=False)
 
 
 KOS_USER = {
@@ -309,12 +316,19 @@ async def test_world_ws_appliances(hass: HomeAssistant) -> None:
         f"{api}.get_user", AsyncMock(return_value=USER)
     ), patch(f"{api}.user_uri", "/api/v1/users/1"), patch(
         f"{api}.get_user_appliances", AsyncMock(return_value=REAL_APPLIANCES)
-    ), patch.object(WorldHub, "_ws_forever", fake_ws):
+    ), patch(f"{api}.subscribe_appliance", AsyncMock()) as subscribe, patch.object(
+        WorldHub, "_ws_forever", fake_ws
+    ):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
 
     hub = entry.runtime_data
     assert started["name"] == "Kenwood World"
+    subscribed = sorted(call.args[0] for call in subscribe.await_args_list)
+    assert subscribed == [
+        "/api/v1/users/1/appliances/01923d40-0000-0000-0000-000000000002",
+        "/api/v1/users/1/appliances/01a24253-0000-0000-0000-000000000001",
+    ]
     assert sorted(a.model for a in hub.appliances.values()) == ["Cooking Chef XL", "kCook Multi"]
     assert hass.states.get("sensor.kcook_multi_status") is not None
     assert hass.states.get("sensor.cooking_chef_xl_status") is not None
@@ -345,4 +359,5 @@ async def test_world_ws_appliances(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert hass.states.get("sensor.kcook_multi_target_temperature").state == "60"
     assert hass.states.get("binary_sensor.kcook_multi_heating").state == "on"
-    assert await hass.config_entries.async_unload(entry.entry_id)
+    with patch(f"{api}.subscribe_appliance", AsyncMock()):
+        assert await hass.config_entries.async_unload(entry.entry_id)

@@ -277,6 +277,22 @@ class KenwoodWorldApi:
         body = await self.request("GET", f"api/v1/appliances/{catalogue_id}")
         return body if isinstance(body, dict) else {}
 
+    async def subscribe_appliance(self, appliance_uri: str, *, subscribe: bool = True) -> None:
+        """Ask the cloud to stream an appliance's events ({uri}/subscribe).
+
+        The app calls this when an appliance screen opens (and ``unsubscribe``
+        when it closes); without it the appliance may send nothing.
+        """
+        path = f"{appliance_uri.rstrip('/')}/{'subscribe' if subscribe else 'unsubscribe'}"
+        try:
+            await self.request("POST", path)
+        except KenwoodWorldAuthError:
+            raise
+        except KenwoodWorldError as err:
+            if "HTTP 405" not in str(err):
+                raise
+            await self.request("PUT", path)
+
     def auth_header(self) -> dict[str, str]:
         """Authorization header with the current access token."""
         return {"Authorization": f"{self._token_type} {self._access_token}"}
